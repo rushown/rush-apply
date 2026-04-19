@@ -93,7 +93,7 @@ No credit card required. The entire stack runs on free tiers.
 ## 🚀 Getting Started
 
 ```bash
-git clone https://github.com/yourusername/rushapply
+git clone https://github.com/rushown/rushapply
 cd rushapply
 npm install
 cp backend/.env.example backend/.env

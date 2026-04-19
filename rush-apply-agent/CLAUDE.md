@@ -21,7 +21,7 @@ This is an **autonomous job application agent** that integrates with the RushApp
 
 ```bash
 # 1. Install
-curl -fsSL https://github.com/rocean007/rush-apply/tree/main/rush-apply-agent/scripts/install.sh  | bash
+curl -fsSL https://github.com/rushown/rush-apply/tree/main/rush-apply-agent/scripts/install.sh  | bash
 
 # 2. Configure
 cp .env.example .env
@@ -96,7 +96,7 @@ python main.py --email me@example.com --password secret --jobs-limit 20 --no-hea
 python main.py --email me@example.com --password secret --dry-run
 
 # Custom backend
-python main.py --email me@example.com --password secret --backend-url https://api.myrushaply.com
+python main.py --email me@example.com --password secret --backend-url https://api.rushaply.com
 ```
 
 ---

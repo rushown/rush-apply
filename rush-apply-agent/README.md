@@ -45,7 +45,7 @@ The agent runs as a Claude Code skill, meaning you can invoke it with a single c
 ## Install
 
 ```bash
-curl -fsSL https://github.com/rocean007/rush-apply/tree/main/rush-apply-agent/scripts/install.sh | bash
+curl -fsSL https://github.com/rushown/rush-apply/tree/main/rush-apply-agent/scripts/install.sh | bash
 cd rush-apply-agent
 cp .env.example .env
 ```
@@ -59,7 +59,7 @@ python main.py --email you@example.com --password yourpassword
 **Manual install:**
 
 ```bash
-git clone https://github.com/rocean007/rush-apply/tree/main/rush-apply-agent
+git clone https://github.com/rushown/rush-apply/tree/main/rush-apply-agent
 cd rush-apply-agent
 pip install -r requirements.txt
 playwright install chromium
@@ -71,7 +71,7 @@ python main.py --email you@example.com --password yourpassword
 
 ```bash
 # Drop into any Claude Code project — it auto-discovers CLAUDE.md
-curl -O https://github.com/rocean007/rush-apply/tree/main/rush-apply-agent/CLAUDE.md
+curl -O https://github.com/rushown/rush-apply/tree/main/rush-apply-agent/CLAUDE.md
 ```
 
 ---
@@ -299,7 +299,7 @@ This repo ships a `CLAUDE.md` skill definition file. Drop it into any Claude Cod
 
 ```bash
 # From your Claude Code project root:
-curl -O https://github.com/rocean007/rush-apply/tree/main/rush-apply-agent/CLAUDE.md
+curl -O https://github.com/rushown/rush-apply/tree/main/rush-apply-agent/CLAUDE.md
 ```
 
 Then you can say:
