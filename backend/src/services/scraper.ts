@@ -2,7 +2,7 @@
  * scraper.ts — Production-ready job scraper v9
  *
  * Sources: 26 confirmed-working across two observed runs
- *   RSS  (16): wwr x11, himalayas-rss, remotive-rss,
+ *   RSS  (15): wwr x11, remotive-rss,
  *              dribbble, automattic, authenticjobs
  *   API  ( 7): arbeitnow, remoteok, remotive, jobicy (v2 API), himalayas,
  *              workingnomads, linkedin (past-72h, paginated)
@@ -10,6 +10,7 @@
  *
  * Dead sources excluded (confirmed broken across runs):
  *   jobicy-rss       → 404 (replaced by jobicy v2 API)
+ *   himalayas-rss    → excerpt only, no company/tags (himalayas API has full data)
  *   themuse          → 404 (public API removed)
  *   wwr-writing      → 301 redirect
  *   wwr-json         → 406
@@ -331,7 +332,6 @@ function make(p: Omit<ScrapedJob, 'applyPayload'>): ScrapedJob {
 //
 // Confirmed working (both runs combined):
 //   wwr main + 10 category feeds  → 25–50 jobs each  ✓
-//   himalayas-rss                 → 50 jobs           ✓
 //   remotive-rss                  → 22 jobs           ✓
 //   dribbble                      → 50 jobs           ✓
 //   automattic                    → 10 jobs           ✓
@@ -364,8 +364,6 @@ const RSS_SOURCES: RSSSource[] = [
   { url: 'https://weworkremotely.com/categories/remote-sales-and-marketing-jobs.rss',    name: 'wwr-sales',    split: ':' },
   { url: 'https://weworkremotely.com/categories/all-other-remote-jobs.rss',              name: 'wwr-other',    split: ':' },
 
-  // Himalayas — confirmed 50 jobs
-  { url: 'https://himalayas.app/jobs/rss', name: 'himalayas-rss', loc: 'Remote' },
 
   // Remotive main RSS — confirmed 22 jobs
   { url: 'https://remotive.com/remote-jobs/feed', name: 'remotive-rss', loc: 'Remote' },
@@ -642,7 +640,8 @@ async function scrapeHimalayas(globalSeen: Set<string>): Promise<ScrapedJob[]> {
       if (!jobs.length) break;
 
       for (const j of jobs) {
-        const url = j.applicationLink || j.guid || '';
+        // Drop tracking params so the same posting always has the same URL
+        const url = String(j.applicationLink || j.guid || '').replace(/\?utm_[^#]*$/, '');
         if (!url || globalSeen.has(url)) continue;
 
         // pubDate is Unix seconds

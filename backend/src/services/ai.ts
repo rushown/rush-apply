@@ -32,7 +32,8 @@ export type CVDocument = Profile;
 
 export interface JobLike { title: string; company: string; description?: string; tags?: string | string[]; }
 
-export interface MatchReport { score: number; matched: string[]; missing: string[]; }
+/** score is null when the job lists no recognisable skills — there's nothing to compare against. */
+export interface MatchReport { score: number | null; matched: string[]; missing: string[]; }
 
 // ─── Provider calls ───────────────────────────────────────────────────────────
 
@@ -150,7 +151,7 @@ export function matchProfileToJob(profile: Profile, job: JobLike): MatchReport {
   const missing = [...required].filter(r => !userLower.has(r) && !matched.some(m => m.toLowerCase() === r));
 
   const denom = matched.length + missing.length;
-  const score = denom === 0 ? 50 : Math.round((matched.length / denom) * 100);
+  const score = denom === 0 ? null : Math.round((matched.length / denom) * 100);
   return { score, matched, missing: missing.slice(0, 15) };
 }
 
