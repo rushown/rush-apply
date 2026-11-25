@@ -2,13 +2,15 @@
  * scraper.ts — Production-ready job scraper v9
  *
  * Sources: 26 confirmed-working across two observed runs
- *   RSS  (17): wwr x11, himalayas-rss, remotive-rss, jobicy-rss,
+ *   RSS  (16): wwr x11, himalayas-rss, remotive-rss,
  *              dribbble, automattic, authenticjobs
- *   API  ( 7): arbeitnow, remoteok, remotive, themuse, himalayas,
- *              workingnomads, linkedin
+ *   API  ( 7): arbeitnow, remoteok, remotive, jobicy (v2 API), himalayas,
+ *              workingnomads, linkedin (past-72h, paginated)
  *   Optional (2): adzuna (ADZUNA_APP_ID+KEY), jsearch (JSEARCH_API_KEY)
  *
  * Dead sources excluded (confirmed broken across runs):
+ *   jobicy-rss       → 404 (replaced by jobicy v2 API)
+ *   themuse          → 404 (public API removed)
  *   wwr-writing      → 301 redirect
  *   wwr-json         → 406
  *   getonboard       → 401
@@ -331,7 +333,6 @@ function make(p: Omit<ScrapedJob, 'applyPayload'>): ScrapedJob {
 //   wwr main + 10 category feeds  → 25–50 jobs each  ✓
 //   himalayas-rss                 → 50 jobs           ✓
 //   remotive-rss                  → 22 jobs           ✓
-//   jobicy-rss                    → 9 jobs            ✓
 //   dribbble                      → 50 jobs           ✓
 //   automattic                    → 10 jobs           ✓
 //   authenticjobs                 → 10 jobs           ✓
@@ -369,8 +370,6 @@ const RSS_SOURCES: RSSSource[] = [
   // Remotive main RSS — confirmed 22 jobs
   { url: 'https://remotive.com/remote-jobs/feed', name: 'remotive-rss', loc: 'Remote' },
 
-  // Jobicy main RSS — more stable than their API
-  { url: 'https://jobicy.com/feed/rss2', name: 'jobicy-rss', loc: 'Remote' },
 
   // Dribbble — design-only, confirmed 50 jobs
   { url: 'https://dribbble.com/jobs.rss', name: 'dribbble' },
@@ -575,47 +574,41 @@ async function scrapeArbeitnow(globalSeen: Set<string>): Promise<ScrapedJob[]> {
   }
 }
 
-/**
- * TheMuse — confirmed 20 jobs. ISO publication_date. No key.
- * page=1 + descending=true = newest-first.
- */
-async function scrapeTheMuse(globalSeen: Set<string>): Promise<ScrapedJob[]> {
-  const name = 'themuse';
+/** Jobicy v2 JSON API (their RSS feed was retired). No key. ISO pubDate. */
+async function scrapeJobicy(globalSeen: Set<string>): Promise<ScrapedJob[]> {
+  const name = 'jobicy';
   if (isDisabled(name)) return [];
 
   try {
-    const res  = await fetchWithRetry(
-      'https://www.themuse.com/api/public/jobs?page=1&descending=true',
-      fetchOpts(),
-    );
+    const res  = await fetchWithRetry('https://jobicy.com/api/v2/remote-jobs?count=100', fetchOpts());
     const data = (await res.json()) as any;
     const results: ScrapedJob[] = [];
 
-    for (const j of (data.results || []).slice(0, 80)) {
-      const url = j.refs?.landing_page;
-      if (!url || globalSeen.has(url)) continue;
-
-      const postedAt = safeIso(j.publication_date) || '';
+    for (const j of (data.jobs || [])) {
+      if (!j.url || globalSeen.has(j.url)) continue;
+      const postedAt = safeIso(j.pubDate) || '';
       if (!withinWindow(postedAt)) continue;
 
-      globalSeen.add(url);
-      const location = j.locations?.[0]?.name || 'Remote';
-      const desc     = stripHtml(j.contents || '').slice(0, MAX_DESC_CHARS);
+      globalSeen.add(j.url);
+      const title = j.jobTitle || 'Unknown';
+      const desc  = stripHtml(j.jobDescription || j.jobExcerpt || '').slice(0, MAX_DESC_CHARS);
+      const geo   = String(j.jobGeo || '').trim();
 
       results.push(make({
         ...DEFAULTS,
-        title: j.name || 'Unknown', company: j.company?.name || 'Unknown',
-        url, applyUrl: url,
+        title, company: j.companyName || 'Unknown',
+        url: j.url, applyUrl: j.url,
         description: desc,
-        location: cleanLoc(location),
-        tags: (j.categories || [])
-          .map((c: any) => (c.name || '').toLowerCase())
-          .filter(Boolean)
-          .slice(0, 8),
-        isRemote: detectRemote(j.name || '', location, desc),
+        location: cleanLoc(!geo || /anywhere/i.test(geo) ? 'Remote' : `Remote (${geo})`),
+        isRemote: true,
+        tags: [...new Set([...(j.jobIndustry || []), ...extractTags(title)]
+          .map((t: string) => String(t).toLowerCase()))].slice(0, 12),
+        salaryMin: Number(j.annualSalaryMin) || null,
+        salaryMax: Number(j.annualSalaryMax) || null,
+        salaryCurrency: j.salaryCurrency || 'USD',
         postedAt, source: name,
-        jobType: inferJobType(`${j.name} ${desc}`),
-        experienceLevel: inferSeniority(`${j.name} ${desc}`),
+        jobType: inferJobType(`${(j.jobType || []).join(' ')} ${title}`),
+        experienceLevel: j.jobLevel && j.jobLevel !== 'Any' ? j.jobLevel : inferSeniority(`${title} ${desc}`),
       }));
     }
 
@@ -649,28 +642,33 @@ async function scrapeHimalayas(globalSeen: Set<string>): Promise<ScrapedJob[]> {
       if (!jobs.length) break;
 
       for (const j of jobs) {
-        const url = j.applicationUrl || j.url || '';
+        const url = j.applicationLink || j.guid || '';
         if (!url || globalSeen.has(url)) continue;
 
-        const postedAt = safeIso(j.createdAt) || '';
+        // pubDate is Unix seconds
+        const postedAt = typeof j.pubDate === 'number' ? new Date(j.pubDate * 1000).toISOString() : (safeIso(j.pubDate) || '');
         if (!withinWindow(postedAt)) continue;
 
         globalSeen.add(url);
         const desc   = stripHtml(j.description || '').slice(0, MAX_DESC_CHARS);
-        const salary = parseSalary(j.salary || '');
+        const restrictions: string[] = Array.isArray(j.locationRestrictions) ? j.locationRestrictions : [];
+        const location = restrictions.length ? `Remote (${restrictions.slice(0, 3).join(', ')})` : 'Remote';
+        const categories: string[] = Array.isArray(j.categories) ? j.categories : [];
 
         results.push(make({
           ...DEFAULTS,
           title: j.title || 'Unknown', company: j.companyName || 'Unknown',
           url, applyUrl: url,
-          description: desc, location: 'Remote', isRemote: true,
-          tags: (j.skills || extractTags(j.title || '')).slice(0, 12),
-          salaryMin: salary.min || j.salaryMin || null,
-          salaryMax: salary.max || j.salaryMax || null,
-          salaryCurrency: salary.currency,
+          description: desc, location: cleanLoc(location), isRemote: true,
+          tags: (categories.length
+            ? categories.map(c => c.replace(/-/g, ' ').toLowerCase())
+            : extractTags(j.title || '')).slice(0, 12),
+          salaryMin: Math.round(Number(j.minSalary)) || null,
+          salaryMax: Math.round(Number(j.maxSalary)) || null,
+          salaryCurrency: j.currency || 'USD',
           postedAt, source: name,
-          jobType: j.jobType || inferJobType(j.title || ''),
-          experienceLevel: j.seniorityLevel || inferSeniority(j.title || ''),
+          jobType: inferJobType(`${j.employmentType || ''} ${j.title || ''}`),
+          experienceLevel: (Array.isArray(j.seniority) ? j.seniority[0] : j.seniority) || inferSeniority(j.title || ''),
         }));
       }
 
@@ -747,24 +745,33 @@ async function scrapeLinkedIn(globalSeen: Set<string>): Promise<ScrapedJob[]> {
   const name = 'linkedin';
   if (isDisabled(name)) return [];
 
+  const results: ScrapedJob[] = [];
+  const base =
+    'https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search' +
+    '?keywords=software+engineer+OR+designer+OR+product+manager+OR+data+scientist' +
+    '+OR+customer+success+OR+marketing+OR+devops+OR+sales' +
+    `&f_WT=2&f_TPR=r${SCRAPE_WINDOW_HOURS * 3600}&sortBy=DD`;
+
   try {
-    const res = await fetchWithRetry(
-      'https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search' +
-      '?keywords=software+engineer+OR+designer+OR+product+manager+OR+data+scientist' +
-      '+OR+customer+success+OR+marketing+OR+devops+OR+sales' +
-      '&f_WT=2&start=0&count=100',
-      {
+  // LinkedIn returns ~10 cards per page and rate-limits aggressively: a few
+  // spaced-out pages, no retries, and keep whatever we got if a later page fails.
+  for (let start = 0; start < 50; start += 10) {
+    let html: string;
+    try {
+      const res = await fetchWithRetry(`${base}&start=${start}`, {
         ...fetchOpts(),
         signal: AbortSignal.timeout(20_000),
-      },
-    );
+      }, 0);
+      html = await res.text();
+    } catch (e) {
+      if (start === 0) throw e;
+      break;
+    }
+    const doc = new JSDOM(html).window.document;
+    const cards = Array.from(doc.querySelectorAll('li'));
+    if (!cards.length) break;
 
-    const html    = await res.text();
-    const dom     = new JSDOM(html);
-    const doc     = dom.window.document;
-    const results: ScrapedJob[] = [];
-
-    for (const card of Array.from(doc.querySelectorAll('li')).slice(0, 100)) {
+    for (const card of cards) {
       const titleEl   = card.querySelector('.base-search-card__title');
       const companyEl = card.querySelector('.base-search-card__subtitle');
       const locEl     = card.querySelector('.job-search-card__location');
@@ -793,6 +800,8 @@ async function scrapeLinkedIn(globalSeen: Set<string>): Promise<ScrapedJob[]> {
         experienceLevel: inferSeniority(title),
       }));
     }
+    await sleep(1_500);
+  }
 
     recordSuccess(name);
     console.log(`  [${name}] ${results.length} jobs`);
@@ -1040,7 +1049,7 @@ async function runScrapeInner(): Promise<void> {
     () => scrapeRemoteOK(globalSeen),
     () => scrapeRemotive(globalSeen),
     () => scrapeArbeitnow(globalSeen),
-    () => scrapeTheMuse(globalSeen),
+    () => scrapeJobicy(globalSeen),
     () => scrapeHimalayas(globalSeen),
     () => scrapeWorkingNomads(globalSeen),
     () => scrapeLinkedIn(globalSeen),
