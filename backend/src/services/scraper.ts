@@ -32,7 +32,7 @@
 import cron   from 'node-cron';
 import Parser from 'rss-parser';
 import { JSDOM } from 'jsdom';
-import { v4 as uuidv4 } from 'uuid';
+import { randomUUID as uuidv4 } from 'crypto';
 import { getDB } from '../db/database';
 
 // ─── Tunables ─────────────────────────────────────────────────────────────────
@@ -937,17 +937,7 @@ function persistJobs(jobs: ScrapedJob[]): number {
   if (!jobs.length) return 0;
   const db = getDB();
 
-  // Idempotent column additions — safe on every startup
-  const migrations = [
-    `ALTER TABLE jobs ADD COLUMN apply_payload TEXT DEFAULT '{}'`,
-    `ALTER TABLE jobs ADD COLUMN posted_at TEXT`,
-    `ALTER TABLE jobs ADD COLUMN job_type TEXT DEFAULT 'full-time'`,
-    `ALTER TABLE jobs ADD COLUMN experience_level TEXT DEFAULT ''`,
-    `ALTER TABLE jobs ADD COLUMN posted_ago TEXT DEFAULT 'recently'`,
-  ];
-  for (const sql of migrations) {
-    try { db.prepare(sql).run(); } catch { /* column already exists — expected */ }
-  }
+  // Column migrations run once at boot in db/database.ts
 
   const stmt = db.prepare(`
     INSERT OR IGNORE INTO jobs
@@ -1009,6 +999,7 @@ function cleanupOldJobs(): number {
       WHERE posted_at IS NOT NULL
         AND posted_at != ''
         AND datetime(posted_at) < datetime('now', ?)
+        AND id NOT IN (SELECT job_id FROM applications)
     `).run(`-${SCRAPE_WINDOW_HOURS} hours`);
 
     const deleted = result.changes ?? 0;
@@ -1024,7 +1015,18 @@ function cleanupOldJobs(): number {
 
 // ─── Orchestrator ─────────────────────────────────────────────────────────────
 
+let scrapeInProgress = false;
+
 async function runScrape(): Promise<void> {
+  if (scrapeInProgress) {
+    console.log('[scraper] Previous run still in progress — skipping this tick');
+    return;
+  }
+  scrapeInProgress = true;
+  try { await runScrapeInner(); } finally { scrapeInProgress = false; }
+}
+
+async function runScrapeInner(): Promise<void> {
   const t0 = Date.now();
 
   // Shared URL set — dedup at collection time, not after accumulating everything

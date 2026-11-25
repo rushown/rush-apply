@@ -43,11 +43,12 @@ export default function AuthModal({ onClose }: Props) {
     try {
       if (tab === 'login') {
         await login(form.email, form.password, form.rememberMe);
+        onClose();
       } else {
         await register(form.email, form.password, form.fullName);
+        onClose();
+        navigate('/resume'); // new users build their CV first
       }
-      onClose();
-      navigate('/dashboard');
     } catch (e: any) {
       setApiError(e.message || 'Something went wrong');
     }
@@ -76,8 +77,8 @@ export default function AuthModal({ onClose }: Props) {
         {/* Close */}
         <button onClick={onClose} className="absolute top-5 right-5 text-zinc-500 hover:text-white text-xl">×</button>
 
-        <h2 className="font-display text-2xl text-white mb-1">Welcome back</h2>
-        <p className="text-zinc-500 text-sm mb-6">Your AI job agent awaits.</p>
+        <h2 className="font-display text-2xl text-white mb-1">{tab === 'login' ? 'Welcome back' : 'Create your account'}</h2>
+        <p className="text-zinc-500 text-sm mb-6">{tab === 'login' ? 'Sign in to apply and track applications.' : 'Build your CV once, apply everywhere.'}</p>
 
         {/* Tabs */}
         <div className="flex gap-1 p-1 bg-white/5 rounded-lg mb-6">

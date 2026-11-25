@@ -1,16 +1,38 @@
-export interface User {
-  id: string;
-  email: string;
+export interface Experience {
+  company: string;
+  role: string;
+  location?: string;
+  start: string;
+  end?: string;
+  bullets: string[];
+}
+export interface Education { school: string; degree: string; field?: string; year: string; }
+export interface Project { name: string; url?: string; description: string; }
+
+/** A complete render-ready CV. The base profile and every tailored CV share this shape. */
+export interface CV {
   fullName: string;
-  title?: string;
+  email: string;
+  title: string;
+  phone: string;
+  location: string;
+  linkedin: string;
+  github: string;
+  portfolio: string;
+  summary: string;
   skills: string[];
   experience: Experience[];
   education: Education[];
-  resumeText?: string;
+  certifications: string[];
+  projects: Project[];
 }
 
-export interface Experience { company: string; role: string; start: string; end?: string; bullets: string[]; }
-export interface Education  { school: string; degree: string; year: string; }
+export interface User extends CV {
+  id: string;
+  createdAt?: string;
+  /** What's still missing before the user can prepare applications */
+  gaps?: string[];
+}
 
 export interface Job {
   id: string;
@@ -31,33 +53,46 @@ export interface Job {
   postedAgo?: string;
   jobType?: string;
   experienceLevel?: string;
-  applyPayload?: {
-    jobTitle:       string;
-    company:        string;
-    applyUrl:       string;
-    location:       string;
-    isRemote:       boolean;
-    salaryMin:      number | null;
-    salaryMax:      number | null;
-    salaryCurrency: string;
-    tags:           string[];
-    description:    string;
-    category:       string;
-    seniority:      string;
-    jobType:        string;
-  };
 }
+
+export type ApplicationStatus =
+  | 'draft' | 'pending' | 'applied' | 'interviewing' | 'offer' | 'rejected' | 'withdrawn' | 'failed';
+
+export const STATUS_OPTIONS: { value: ApplicationStatus; label: string }[] = [
+  { value: 'draft', label: 'Draft' },
+  { value: 'applied', label: 'Applied' },
+  { value: 'interviewing', label: 'Interviewing' },
+  { value: 'offer', label: 'Offer' },
+  { value: 'rejected', label: 'Rejected' },
+  { value: 'withdrawn', label: 'Withdrawn' },
+];
 
 export interface Application {
   id: string;
   jobId: string;
+  status: ApplicationStatus;
+  notes: string;
+  matchScore: number | null;
+  matchedKeywords: string[];
+  missingKeywords: string[];
+  aiGenerated: boolean;
+  appliedAt: string;
+  submittedAt: string | null;
+  updatedAt: string;
   title: string;
   company: string;
   url: string;
+  applyUrl: string;
   location: string;
-  status: 'pending' | 'applied' | 'interviewing' | 'rejected' | 'offer';
-  coverLetter?: string;
-  appliedAt: string;
+  source: string;
+}
+
+/** Full package returned by /api/applications/:id and /prepare */
+export interface ApplicationPackage extends Application {
+  coverLetter: string;
+  cv: CV | null;
+  legacyResume?: string;
+  job: { id: string; title: string; company: string; url: string; applyUrl: string; location: string; source: string; description: string };
 }
 
 export interface JobsResponse {

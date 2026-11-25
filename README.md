@@ -103,6 +103,18 @@ npm run dev
 
 Fill in your profile once. Let it run. Check your dashboard.
 
+### Production deployment (Docker)
+
+```bash
+cp .env.example .env            # set JWT_SECRET (openssl rand -hex 48) and ALLOWED_ORIGINS
+docker compose up -d --build    # nginx (SPA + /api proxy) → Express API → SQLite volume
+```
+
+- Put a TLS-terminating proxy (Caddy, Traefik, Cloudflare) in front of port 80 — cookies are `Secure` in production.
+- The backend refuses to start in production without a strong `JWT_SECRET`.
+- Data lives in the `rushapply-data` volume; back it up (`/app/data/jobs.db`).
+- Images build from the repo root so the root `package-lock.json` pins every dependency.
+
 ---
 
 ## 🔒 Safety First

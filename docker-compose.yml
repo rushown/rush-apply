@@ -1,0 +1,46 @@
+# Production stack: nginx (SPA + /api proxy) → Express API → SQLite on a named volume.
+#   cp .env.example .env   # then fill in JWT_SECRET etc.
+#   docker compose up -d --build
+# Put a TLS-terminating proxy (Caddy, Traefik, Cloudflare) in front of port 80.
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: /app/data/jobs.db
+      TRUST_PROXY: "1"
+    volumes:
+      - rushapply-data:/app/data
+    expose:
+      - "8080"
+    # Declared here too: podman ignores Dockerfile HEALTHCHECK, and the frontend waits on it.
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/api/health"]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "5" }
+
+  frontend:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "${HTTP_PORT:-80}:80"
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "5" }
+
+volumes:
+  rushapply-data:

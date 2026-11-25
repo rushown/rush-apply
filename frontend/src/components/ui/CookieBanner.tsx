@@ -9,7 +9,7 @@ export default function CookieBanner() {
     <AnimatePresence>
       {cookieConsent === null && (
         <motion.div
-          className="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 w-full max-w-xl px-4"
+          className="no-print fixed bottom-4 left-1/2 -translate-x-1/2 z-50 w-full max-w-xl px-4"
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
           exit={{ opacity: 0, y: 20 }}

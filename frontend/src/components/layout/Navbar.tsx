@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useAuthStore, useAppStore } from '../../store';
@@ -6,8 +5,7 @@ import AuthModal from '../features/AuthModal';
 
 export default function Navbar() {
   const { user, logout } = useAuthStore();
-  const { theme, toggleTheme } = useAppStore();
-  const [authOpen, setAuthOpen] = useState(false);
+  const { theme, toggleTheme, authOpen, setAuthOpen } = useAppStore();
   const navigate = useNavigate();
 
   const handleLogout = async () => {
@@ -17,12 +15,12 @@ export default function Navbar() {
 
   return (
     <>
-      <nav className="sticky top-0 z-40 border-b border-white/[0.06] glass">
+      <nav className="no-print sticky top-0 z-40 border-b border-white/[0.06] glass">
         <div className="max-w-6xl mx-auto px-6 h-14 flex items-center justify-between">
           {/* Logo */}
           <Link to="/" className="flex items-center gap-2">
-            <img src="/public/favicon.png" alt="Applybot Logo" className="w-7 h-7 rounded-lg bg-accent" />
-            <span className="font-display font-700 text-white tracking-tight">Applybot</span>
+            <img src="/favicon.png" alt="" className="w-7 h-7 rounded-lg bg-accent" />
+            <span className="font-display font-700 text-white tracking-tight">RushApply</span>
           </Link>
 
           {/* Nav actions */}
@@ -38,8 +36,8 @@ export default function Navbar() {
 
             {user ? (
               <>
-                <Link to="/dashboard" className="btn-ghost text-sm">Dashboard</Link>
-                <Link to="/resume" className="btn-ghost text-sm">Resume</Link>
+                <Link to="/dashboard" className="btn-ghost text-sm">Applications</Link>
+                <Link to="/resume" className="btn-ghost text-sm">My CV</Link>
                 <button onClick={handleLogout} className="btn-ghost text-sm text-zinc-500">
                   Sign out
                 </button>

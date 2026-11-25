@@ -45,6 +45,49 @@ export async function initDB(): Promise<void> {
     _db = buildSQLiteDB(url);
     console.log('[db] SQLite ready');
   }
+  await runMigrations();
+}
+
+/**
+ * Idempotent, additive column migrations. Each statement is attempted and
+ * "duplicate column" errors are ignored, so this is safe on every boot.
+ */
+const MIGRATIONS: string[] = [
+  // jobs — columns written by the scraper
+  `ALTER TABLE jobs ADD COLUMN apply_payload TEXT DEFAULT '{}'`,
+  `ALTER TABLE jobs ADD COLUMN posted_at TEXT`,
+  `ALTER TABLE jobs ADD COLUMN job_type TEXT DEFAULT 'full-time'`,
+  `ALTER TABLE jobs ADD COLUMN experience_level TEXT DEFAULT ''`,
+  `ALTER TABLE jobs ADD COLUMN posted_ago TEXT DEFAULT 'recently'`,
+  // users — CV builder fields
+  `ALTER TABLE users ADD COLUMN phone TEXT DEFAULT ''`,
+  `ALTER TABLE users ADD COLUMN location TEXT DEFAULT ''`,
+  `ALTER TABLE users ADD COLUMN linkedin TEXT DEFAULT ''`,
+  `ALTER TABLE users ADD COLUMN github TEXT DEFAULT ''`,
+  `ALTER TABLE users ADD COLUMN portfolio TEXT DEFAULT ''`,
+  `ALTER TABLE users ADD COLUMN summary TEXT DEFAULT ''`,
+  `ALTER TABLE users ADD COLUMN certifications TEXT DEFAULT '[]'`,
+  `ALTER TABLE users ADD COLUMN projects TEXT DEFAULT '[]'`,
+  // applications — tailored package + tracking
+  `ALTER TABLE applications ADD COLUMN match_score INTEGER`,
+  `ALTER TABLE applications ADD COLUMN matched_keywords TEXT DEFAULT '[]'`,
+  `ALTER TABLE applications ADD COLUMN missing_keywords TEXT DEFAULT '[]'`,
+  `ALTER TABLE applications ADD COLUMN submitted_at TEXT`,
+  `ALTER TABLE applications ADD COLUMN ai_generated INTEGER DEFAULT 0`,
+];
+
+async function runMigrations(): Promise<void> {
+  const db = getDB();
+  for (const sql of MIGRATIONS) {
+    try {
+      if (db.asyncQuery) await db.asyncQuery(sql.replace('ADD COLUMN', 'ADD COLUMN IF NOT EXISTS'));
+      else db.exec(sql);
+    } catch (e: any) {
+      if (!/duplicate column|already exists/i.test(e.message)) {
+        console.error('[db] migration failed:', sql, '—', e.message);
+      }
+    }
+  }
 }
 
 // ─── SQLite (local / Docker) ──────────────────────────────────────────────────
@@ -65,7 +108,10 @@ function buildSQLiteDB(path: string): DB {
 
 async function buildPostgresDB(connectionString: string): Promise<DB> {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const { Pool } = require('pg');
+  let Pool: any;
+  try { ({ Pool } = require('pg')); } catch {
+    throw new Error('[db] DATABASE_URL is a Postgres URL but the "pg" package is not installed — run `npm i pg -w backend`');
+  }
   const pool = new Pool({
     connectionString,
     ssl: process.env.DB_SSL === 'false' ? false : { rejectUnauthorized: false },
@@ -155,4 +201,35 @@ export async function dbQuery(sql: string, params: any[] = []): Promise<any[]> {
   const lower = sql.trim().toLowerCase();
   if (lower.startsWith('select') || lower.startsWith('with')) return stmt.all(...params);
   return [stmt.run(...params)];
+}
+
+/** Fetch all rows (works on SQLite and Postgres). */
+export async function dbAll<T = any>(sql: string, params: any[] = []): Promise<T[]> {
+  const db = getDB();
+  if (db.asyncQuery) return db.asyncQuery(sql, params);
+  return db.prepare(sql).all(...params) as T[];
+}
+
+/** Fetch first row or undefined. */
+export async function dbGet<T = any>(sql: string, params: any[] = []): Promise<T | undefined> {
+  const db = getDB();
+  if (db.asyncQuery) return (await db.asyncQuery(sql, params))[0];
+  return db.prepare(sql).get(...params) as T | undefined;
+}
+
+/** Execute a write; returns affected row count where available. */
+export async function dbRun(sql: string, params: any[] = []): Promise<number> {
+  const db = getDB();
+  if (db.asyncQuery) { await db.asyncQuery(sql, params); return 1; }
+  return db.prepare(sql).run(...params).changes;
+}
+
+/** Liveness check used by /api/health. */
+export async function dbPing(): Promise<boolean> {
+  try { await dbGet('SELECT 1 AS ok'); return true; } catch { return false; }
+}
+
+/** Close the underlying connection (graceful shutdown). */
+export function closeDB(): void {
+  try { (_db as any)?.close?.(); } catch { /* ignore */ }
 }

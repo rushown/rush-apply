@@ -1,27 +1,30 @@
 import { useState, useEffect, useRef } from 'react';
 import { motion } from 'framer-motion';
-import { useJobStore, useAuthStore } from '../store';
+import { Link } from 'react-router-dom';
+import { useJobStore, useAuthStore, useAppStore } from '../store';
 import JobCard from '../components/features/JobCard';
 import { JobCardSkeleton } from '../components/ui/Skeletons';
 import { api } from '../utils/api';
 
 export default function Landing() {
-  const { jobs, total, page, loading, search, source, setSearch, setSource, fetchJobs } = useJobStore();
+  const {
+    jobs, total, page, loading, error, search, source, remoteOnly, salaryMin,
+    setSearch, setSource, setRemoteOnly, setSalaryMin, fetchJobs,
+  } = useJobStore();
   const { user } = useAuthStore();
-  const [inputVal, setInputVal]     = useState(search);
-  const [sources, setSources]       = useState<string[]>([]);
-  const [remoteOnly, setRemoteOnly] = useState(false);
-  const [salaryMin, setSalaryMin]   = useState('');
-  debounce(inputVal, () => { setSearch(inputVal); fetchJobs(1); });
+  const fetchApplications = useAppStore(s => s.fetchApplications);
+  const [inputVal, setInputVal] = useState(search);
+  const [sources, setSources]   = useState<string[]>([]);
 
-  // Load source list once
-  useEffect(() => {
-    api.getJobs({ limit: 1 }).then(() =>
-      fetch('/api/jobs/sources').then(r => r.json()).then(setSources).catch(() => {})
-    );
-  }, []);
+  useDebouncedEffect(inputVal, () => { if (inputVal !== search) { setSearch(inputVal); fetchJobs(1); } });
 
-  useEffect(() => { fetchJobs(1); }, [source, remoteOnly]);
+  useEffect(() => { api.getSources().then(setSources).catch(() => {}); }, []);
+  useEffect(() => { fetchJobs(1); }, [source, remoteOnly, salaryMin, fetchJobs]);
+  // Know which jobs already have an application (for card badges)
+  useEffect(() => { if (user) fetchApplications(); }, [user?.id, fetchApplications]);
+
+  const pages = Math.max(1, Math.ceil(total / 20));
+  const goPage = (p: number) => { fetchJobs(p); window.scrollTo({ top: 0, behavior: 'smooth' }); };
 
   return (
     <div className="max-w-6xl mx-auto px-6 py-12">
@@ -41,14 +44,14 @@ export default function Landing() {
           <span className="text-accent">while you sleep.</span>
         </h1>
         <p className="text-zinc-500 text-lg max-w-lg mx-auto leading-relaxed">
-          Scraped from 100+ sources every 30 min. AI tailors your resume. One click applies.
+          Fresh remote jobs from 25+ boards. Build your CV once — RushApply tailors it and writes the cover letter for every job.
         </p>
       </motion.div>
 
       {/* Search bar */}
       <div className="relative mb-4">
         <span className="absolute left-4 top-1/2 -translate-y-1/2 text-zinc-500">
-          <img src="/public/favicon.png" alt="icon" className="w-4 h-4 inline" />
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
         </span>
         <input
           className="input pl-10 pr-4 py-3 text-base"
@@ -62,7 +65,7 @@ export default function Landing() {
       <div className="flex flex-wrap gap-2 mb-8">
         {/* Remote toggle */}
         <button
-          onClick={() => setRemoteOnly(v => !v)}
+          onClick={() => setRemoteOnly(!remoteOnly)}
           className={`px-3 py-1.5 rounded-lg text-xs border transition-all ${
             remoteOnly
               ? 'bg-accent/10 text-accent border-accent/30'
@@ -78,7 +81,7 @@ export default function Landing() {
           <select
             className="bg-white/5 border border-white/10 rounded-lg text-xs text-zinc-300 px-2 py-1.5 focus:outline-none focus:border-accent/40"
             value={salaryMin}
-            onChange={e => { setSalaryMin(e.target.value); fetchJobs(1); }}
+            onChange={e => setSalaryMin(e.target.value)}
           >
             <option value="">Any salary</option>
             <option value="40000">40k+</option>
@@ -116,9 +119,21 @@ export default function Landing() {
           {remoteOnly && <span className="text-zinc-700"> · remote</span>}
         </p>
         {!loading && total > 20 && (
-          <span className="text-zinc-700 text-xs font-mono">pg {page}/{Math.ceil(total/20)}</span>
+          <span className="text-zinc-700 text-xs font-mono">pg {page}/{pages}</span>
         )}
       </div>
+
+      {error && (
+        <div className="mb-5 text-sm text-red-400 bg-red-400/10 border border-red-400/20 px-3 py-2 rounded-lg flex justify-between">
+          <span>{error}</span>
+          <button className="underline" onClick={() => fetchJobs(page)}>Retry</button>
+        </div>
+      )}
+      {user && !!user.gaps?.length && (
+        <div className="mb-5 text-sm text-amber-200 bg-amber-400/5 border border-amber-400/20 px-3 py-2 rounded-lg">
+          Finish your CV to start applying — <Link to="/resume" className="underline">open CV Builder</Link>.
+        </div>
+      )}
 
       {/* Job grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -129,11 +144,11 @@ export default function Landing() {
       </div>
 
       {/* Empty state */}
-      {!loading && jobs.length === 0 && (
+      {!loading && !error && jobs.length === 0 && (
         <div className="py-24 text-center text-zinc-600">
           <div className="text-5xl mb-4 opacity-30">◌</div>
           <p className="font-mono text-sm">No jobs found. Try a different search.</p>
-          <button className="btn-ghost mt-4 text-sm" onClick={() => { setInputVal(''); setSearch(''); setSource(''); fetchJobs(1); }}>
+          <button className="btn-ghost mt-4 text-sm" onClick={() => { setInputVal(''); setSearch(''); setSource(''); setRemoteOnly(false); setSalaryMin(''); fetchJobs(1); }}>
             Clear filters
           </button>
         </div>
@@ -142,20 +157,21 @@ export default function Landing() {
       {/* Pagination */}
       {!loading && jobs.length > 0 && (
         <div className="flex items-center justify-center gap-4 mt-10">
-          <button onClick={() => fetchJobs(page - 1)} disabled={page <= 1} className="btn-ghost text-sm disabled:opacity-25">← Prev</button>
-          <span className="text-zinc-600 font-mono text-sm">{page} / {Math.ceil(total / 20)}</span>
-          <button onClick={() => fetchJobs(page + 1)} disabled={page >= Math.ceil(total / 20)} className="btn-ghost text-sm disabled:opacity-25">Next →</button>
+          <button onClick={() => goPage(page - 1)} disabled={page <= 1} className="btn-ghost text-sm disabled:opacity-25">← Prev</button>
+          <span className="text-zinc-600 font-mono text-sm">{page} / {pages}</span>
+          <button onClick={() => goPage(page + 1)} disabled={page >= pages} className="btn-ghost text-sm disabled:opacity-25">Next →</button>
         </div>
       )}
     </div>
   );
 }
 
-/** Simple hook — debounce side effect on value change */
-function debounce(value: string, fn: () => void) {
-  const ref = useRef<ReturnType<typeof setTimeout>>();
+/** Run fn 420ms after value stops changing */
+function useDebouncedEffect(value: string, fn: () => void) {
+  const fnRef = useRef(fn);
+  fnRef.current = fn;
   useEffect(() => {
-    ref.current = setTimeout(fn, 420);
-    return () => clearTimeout(ref.current);
+    const t = setTimeout(() => fnRef.current(), 420);
+    return () => clearTimeout(t);
   }, [value]);
 }

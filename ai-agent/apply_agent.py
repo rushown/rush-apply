@@ -107,9 +107,9 @@ class BackendClient:
             return None
         d = r.json()
         return UserProfile(
-            id=d["id"], email=d["email"], full_name=d["full_name"],
+            id=d["id"], email=d["email"], full_name=d.get("fullName") or d.get("full_name", ""),
             title=d.get("title", ""), skills=d.get("skills", []),
-            resume_text=d.get("resume_text", ""),
+            resume_text=d.get("resumeText") or d.get("resume_text", ""),
         )
 
     def get_jobs(self, limit: int = 10) -> list[Job]:

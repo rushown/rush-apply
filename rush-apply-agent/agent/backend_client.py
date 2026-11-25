@@ -60,7 +60,7 @@ class BackendClient:
             return UserProfile(
                 id=d["id"],
                 email=d["email"],
-                full_name=d.get("full_name", d.get("name", "")),
+                full_name=d.get("fullName") or d.get("full_name") or d.get("name", ""),
                 title=d.get("title", ""),
                 phone=d.get("phone", ""),
                 location=d.get("location", ""),
@@ -72,7 +72,7 @@ class BackendClient:
                 experience=d.get("experience", []),
                 education=d.get("education", []),
                 certifications=d.get("certifications", []),
-                resume_text=d.get("resume_text", ""),
+                resume_text=d.get("resumeText") or d.get("resume_text", ""),
             )
         except Exception as e:
             log.error("get_profile error: %s", e)

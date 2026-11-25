@@ -1,7 +1,8 @@
-import { motion } from 'framer-motion';
+import { motion, AnimatePresence } from 'framer-motion';
 import { useState } from 'react';
 import type { Job } from '../../types';
-import { useAuthStore, useJobStore } from '../../store';
+import { useAuthStore, useAppStore } from '../../store';
+import ApplyModal from './ApplyModal';
 
 interface Props { job: Job; index: number; }
 
@@ -27,6 +28,7 @@ function formatSalary(min: number | null, max: number | null, currency = 'USD'):
 }
 
 function timeAgo(dateStr: string): string {
+  if (!dateStr) return '';
   const h = Math.floor((Date.now() - new Date(dateStr).getTime()) / 3_600_000);
   if (h < 1) return 'just now';
   if (h < 24) return `${h}h ago`;
@@ -35,28 +37,22 @@ function timeAgo(dateStr: string): string {
 
 export default function JobCard({ job, index }: Props) {
   const { user } = useAuthStore();
-  const { applyToJob } = useJobStore();
-  const [applying, setApplying] = useState(false);
-  const [applied, setApplied] = useState(false);
-  const [error, setError] = useState('');
+  const setAuthOpen = useAppStore(s => s.setAuthOpen);
+  const existing = useAppStore(s => s.applications.find(a => a.jobId === job.id));
+  const [applyOpen, setApplyOpen] = useState(false);
 
-  const tags = Array.isArray(job.tags) ? job.tags : (() => { try { return JSON.parse(job.tags as any || '[]'); } catch { return []; } })();
+  const tags: string[] = Array.isArray(job.tags) ? job.tags : (() => { try { return JSON.parse(job.tags || '[]'); } catch { return []; } })();
   const salary = formatSalary(job.salaryMin ?? null, job.salaryMax ?? null, job.salaryCurrency);
   const srcColor = SOURCE_COLORS[job.source?.split('-')[0]] || SOURCE_COLORS.default;
-  const applyUrl = (job as any).applyUrl || job.url;
+  const applyUrl = job.applyUrl || job.url;
 
-  const handleApply = async () => {
-    if (!user) return;
-    setApplying(true); setError('');
-    try {
-      await applyToJob(job.id);
-      setApplied(true);
-    } catch (e: any) {
-      setError(e.message || 'Failed');
-    } finally { setApplying(false); }
+  const handleApply = () => {
+    if (!user) { setAuthOpen(true); return; }
+    setApplyOpen(true);
   };
 
   return (
+    <>
     <motion.div
       className="glass rounded-xl p-5 hover:border-white/15 transition-colors duration-200 group flex flex-col gap-3"
       initial={{ opacity: 0, y: 12 }}
@@ -80,7 +76,7 @@ export default function JobCard({ job, index }: Props) {
       <div className="flex items-center gap-3 flex-wrap text-xs">
         {/* Location */}
         <span className="flex items-center gap-1 text-zinc-400">
-          <img src="/public/favicon.png" alt="icon" className="w-3 h-3 shrink-0" />
+          <span aria-hidden>📍</span>
           {job.location || 'Remote'}
         </span>
 
@@ -92,7 +88,6 @@ export default function JobCard({ job, index }: Props) {
         {/* Salary */}
         {salary && (
           <span className="flex items-center gap-1 text-accent font-mono">
-            <img src="/public/favicon.png" alt="icon" className="w-2.5 h-2.5 inline" />
             {salary}
           </span>
         )}
@@ -117,7 +112,7 @@ export default function JobCard({ job, index }: Props) {
 
       {/* Footer */}
       <div className="flex items-center justify-between pt-2 border-t border-white/[0.05] mt-auto">
-        <span className="text-[10px] text-zinc-700 font-mono">{timeAgo(job.scrapedAt)}</span>
+        <span className="text-[10px] text-zinc-700 font-mono">{job.postedAt ? job.postedAgo : timeAgo(job.scrapedAt)}</span>
 
         <div className="flex items-center gap-2">
           {/* View job link */}
@@ -131,34 +126,37 @@ export default function JobCard({ job, index }: Props) {
             Details ↗
           </a>
 
-          {/* Direct apply link */}
+          {/* Direct link to the employer's form */}
           <a
             href={applyUrl}
             target="_blank"
             rel="noopener noreferrer"
             className="text-xs btn-ghost py-1 px-2.5 border border-white/10 hover:border-white/20"
-            title="Go to application page"
+            title="Go straight to the employer's application page"
           >
-            Apply ↗
+            Direct ↗
           </a>
 
-          {/* AI auto-apply (logged-in users) */}
-          {user && !applied && (
+          {/* RushApply: tailored CV + cover letter + tracking */}
+          {existing ? (
+            <button onClick={handleApply} className="text-xs font-mono text-accent hover:underline px-2">
+              ✓ {existing.status === 'draft' || existing.status === 'pending' ? 'Drafted' : existing.status}
+            </button>
+          ) : (
             <button
               onClick={handleApply}
-              disabled={applying}
               className="text-xs btn-primary py-1.5 px-3 flex items-center gap-1"
+              title="Tailor your CV and cover letter to this job"
             >
-              {applying
-                ? <span className="w-3 h-3 border-2 border-black/30 border-t-black rounded-full animate-spin" />
-                : '⚡'}
-              Auto
+              ⚡ Apply
             </button>
           )}
-          {applied && <span className="text-xs text-accent font-mono">✓ Queued</span>}
-          {error   && <span className="text-xs text-red-400">{error}</span>}
         </div>
       </div>
     </motion.div>
+    <AnimatePresence>
+      {applyOpen && <ApplyModal job={job} onClose={() => setApplyOpen(false)} />}
+    </AnimatePresence>
+    </>
   );
 }

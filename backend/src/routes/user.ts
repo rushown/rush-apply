@@ -1,99 +1,99 @@
 import { Router, Response } from 'express';
-import { body } from 'express-validator';
-import { getDB } from '../db/database';
-import { requireAuth, AuthRequest } from '../middleware/auth';
+import { body, validationResult } from 'express-validator';
+import { dbGet, dbRun } from '../db/database';
+import { requireAuth, AuthRequest, asyncHandler } from '../middleware/auth';
 import { generateResume } from '../services/ai';
+import {
+  rowToProfile, safeUrl, sanitizeEducation, sanitizeExperience, sanitizeProjects, sanitizeSkills, profileGaps,
+} from '../services/profile';
+import { listApplications } from './applications';
 
 const router = Router();
 router.use(requireAuth);
 
-/**
- * GET /api/user/profile
- * Get current user profile with resume info
- */
-router.get('/profile', (req: AuthRequest, res: Response) => {
-  const user = getDB().prepare(
-    'SELECT id, email, full_name, title, skills, experience, education, resume_text, created_at FROM users WHERE id = ?'
-  ).get(req.userId) as any;
+async function loadProfile(userId: string) {
+  const row = await dbGet('SELECT * FROM users WHERE id = ?', [userId]);
+  return row ? rowToProfile(row) : null;
+}
 
-  if (!user) return res.status(404).json({ error: 'User not found' });
+/** GET /api/user/profile — full CV-builder profile */
+router.get('/profile', asyncHandler(async (req: AuthRequest, res: Response) => {
+  const profile = await loadProfile(req.userId!);
+  if (!profile) return res.status(401).json({ error: 'Account no longer exists' });
+  return res.json({ ...profile, gaps: profileGaps(profile) });
+}));
 
-  return res.json({
-    ...user,
-    skills: JSON.parse(user.skills || '[]'),
-    experience: JSON.parse(user.experience || '[]'),
-    education: JSON.parse(user.education || '[]'),
-  });
-});
+const text = (max: number) => (v: unknown) => typeof v === 'string' ? v.trim().slice(0, max) : undefined;
 
 /**
- * PUT /api/user/profile
- * Update user profile
+ * PUT /api/user/profile — partial update. Only fields present in the body change.
+ * Every field is sanitised server-side (lengths, list sizes, http(s)-only links).
  */
 router.put('/profile', [
-  body('fullName').optional().trim().isLength({ min: 2 }),
-  body('title').optional().trim(),
-  body('skills').optional().isArray(),
-], (req: AuthRequest, res: Response) => {
-  const { fullName, title, skills, experience, education } = req.body;
-  const db = getDB();
+  body('fullName').optional().isString().trim().isLength({ min: 2, max: 120 }).withMessage('Name must be 2–120 characters'),
+  body(['title', 'phone', 'location', 'summary', 'linkedin', 'github', 'portfolio']).optional().isString(),
+  body(['skills', 'experience', 'education', 'certifications', 'projects']).optional().isArray(),
+], asyncHandler(async (req: AuthRequest, res: Response) => {
+  const errors = validationResult(req);
+  if (!errors.isEmpty()) return res.status(400).json({ error: String(errors.array()[0].msg) });
 
-  db.prepare(`
-    UPDATE users SET
-      full_name = COALESCE(?, full_name),
-      title = COALESCE(?, title),
-      skills = COALESCE(?, skills),
-      experience = COALESCE(?, experience),
-      education = COALESCE(?, education),
-      updated_at = CURRENT_TIMESTAMP
-    WHERE id = ?
-  `).run(
-    fullName || null,
-    title || null,
-    skills ? JSON.stringify(skills) : null,
-    experience ? JSON.stringify(experience) : null,
-    education ? JSON.stringify(education) : null,
-    req.userId
-  );
+  const b = req.body;
+  const updates: Record<string, unknown> = {};
+  if (b.fullName !== undefined) updates.full_name = text(120)(b.fullName);
+  if (b.title !== undefined) updates.title = text(160)(b.title);
+  if (b.phone !== undefined) updates.phone = text(40)(b.phone);
+  if (b.location !== undefined) updates.location = text(120)(b.location);
+  if (b.summary !== undefined) updates.summary = text(2000)(b.summary);
+  if (b.linkedin !== undefined) updates.linkedin = safeUrl(b.linkedin);
+  if (b.github !== undefined) updates.github = safeUrl(b.github);
+  if (b.portfolio !== undefined) updates.portfolio = safeUrl(b.portfolio);
+  if (b.skills !== undefined) updates.skills = JSON.stringify(sanitizeSkills(b.skills));
+  if (b.experience !== undefined) updates.experience = JSON.stringify(sanitizeExperience(b.experience));
+  if (b.education !== undefined) updates.education = JSON.stringify(sanitizeEducation(b.education));
+  if (b.projects !== undefined) updates.projects = JSON.stringify(sanitizeProjects(b.projects));
+  if (b.certifications !== undefined) {
+    const certs = (Array.isArray(b.certifications) ? b.certifications : [])
+      .map((c: unknown) => text(200)(c)).filter(Boolean).slice(0, 20);
+    updates.certifications = JSON.stringify(certs);
+  }
 
-  return res.json({ ok: true });
-});
+  const cols = Object.keys(updates);
+  if (cols.length) {
+    // Column names come from the fixed whitelist above — never from user input.
+    await dbRun(
+      `UPDATE users SET ${cols.map(c => `${c} = ?`).join(', ')}, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
+      [...cols.map(c => updates[c]), req.userId],
+    );
+  }
 
-/**
- * POST /api/user/resume/generate
- * AI-powered resume generation using Pollinations
- */
+  const profile = await loadProfile(req.userId!);
+  return res.json({ ...profile!, gaps: profileGaps(profile!) });
+}));
+
+/** POST /api/user/resume/generate — free-form plain-text resume for a pasted JD */
 router.post('/resume/generate', [
-  body('jobDescription').notEmpty().trim(),
-], async (req: AuthRequest, res: Response) => {
-  const db = getDB();
-  const user = db.prepare('SELECT * FROM users WHERE id = ?').get(req.userId) as any;
-  if (!user) return res.status(404).json({ error: 'User not found' });
+  body('jobDescription').isString().trim().isLength({ min: 20, max: 10_000 })
+    .withMessage('Paste a job description (20–10,000 characters)'),
+], asyncHandler(async (req: AuthRequest, res: Response) => {
+  const errors = validationResult(req);
+  if (!errors.isEmpty()) return res.status(400).json({ error: String(errors.array()[0].msg) });
+
+  const profile = await loadProfile(req.userId!);
+  if (!profile) return res.status(401).json({ error: 'Account no longer exists' });
 
   try {
-    const resume = await generateResume(user, req.body.jobDescription);
-    db.prepare('UPDATE users SET resume_text = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?')
-      .run(resume, req.userId);
+    const resume = await generateResume(profile, req.body.jobDescription);
+    await dbRun('UPDATE users SET resume_text = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?', [resume, req.userId]);
     return res.json({ resume });
   } catch (e: any) {
-    return res.status(503).json({ error: 'AI service unavailable', detail: e.message });
+    console.error('[resume/generate]', e.message);
+    return res.status(503).json({ error: 'AI service is busy — please try again in a minute' });
   }
-});
+}));
 
-/**
- * GET /api/user/applications
- * List user's applications with job details
- */
-router.get('/applications', (req: AuthRequest, res: Response) => {
-  const apps = getDB().prepare(`
-    SELECT a.*, j.title, j.company, j.url, j.location
-    FROM applications a
-    JOIN jobs j ON a.job_id = j.id
-    WHERE a.user_id = ?
-    ORDER BY a.applied_at DESC
-  `).all(req.userId);
-
-  return res.json(apps);
-});
+/** GET /api/user/applications — kept for backward compatibility; prefer /api/applications */
+router.get('/applications', asyncHandler(async (req: AuthRequest, res: Response) => {
+  return res.json(await listApplications(req.userId!));
+}));
 
 export default router;

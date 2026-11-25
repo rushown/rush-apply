@@ -1,7 +1,22 @@
+# Dependencies & build output
 node_modules
-.env
-package-lock.json
 dist
 .next
 venv
+.venv
+
+# Runtime data (SQLite DB, generated PDFs)
 data
+
+# Secrets — keep only the *.example templates in git
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.pyc
+
+# Logs & OS cruft
+*.log
+.DS_Store

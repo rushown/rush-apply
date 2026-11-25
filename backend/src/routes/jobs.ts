@@ -1,9 +1,10 @@
 import { Router, Request, Response } from 'express';
-import { query } from 'express-validator';
-import { getDB } from '../db/database';
-import { requireAuth, AuthRequest } from '../middleware/auth';
-import { v4 as uuidv4 } from 'uuid';
-import { generateCoverLetter } from '../services/ai';
+import { query, param, validationResult } from 'express-validator';
+import { dbAll, dbGet } from '../db/database';
+import { requireAuth, AuthRequest, asyncHandler } from '../middleware/auth';
+import {
+  isoDate, prepareApplication, prepareLimiter, ApplyError, APPLICATION_STATUSES, ApplicationStatus,
+} from './applications';
 
 const router = Router();
 
@@ -29,15 +30,16 @@ function timeAgo(iso: string): string {
 router.get('/', [
   query('page').optional().isInt({ min: 1 }),
   query('limit').optional().isInt({ min: 1, max: 50 }),
-  query('search').optional().trim().escape(),
-  query('source').optional().trim(),
-  query('location').optional().trim(),
+  query('search').optional().isString().trim().isLength({ max: 120 }),
+  query('source').optional().isString().trim().isLength({ max: 80 }),
+  query('location').optional().isString().trim().isLength({ max: 120 }),
   query('remote').optional().isBoolean(),
-  query('salaryMin').optional().isInt(),
-], (req: Request, res: Response) => {
-  const db = getDB();
-  const page      = parseInt(req.query.page    as string) || 1;
-  const limit     = parseInt(req.query.limit   as string) || 20;
+  query('salaryMin').optional().isInt({ min: 0 }),
+], asyncHandler(async (req: Request, res: Response) => {
+  const errors = validationResult(req);
+  if (!errors.isEmpty()) return res.status(400).json({ error: 'Invalid filters' });
+  const page      = Math.min(parseInt(req.query.page as string) || 1, 1000);
+  const limit     = Math.min(parseInt(req.query.limit as string) || 20, 50);
   const offset    = (page - 1) * limit;
   const search    = req.query.search    as string;
   const source    = req.query.source    as string;
@@ -57,8 +59,8 @@ router.get('/', [
   if (remoteOnly){ where += ' AND is_remote = 1'; }
   if (salaryMin) { where += ' AND salary_min >= ?'; params.push(salaryMin); }
 
-  const total = (db.prepare(`SELECT COUNT(*) as cnt FROM jobs ${where}`).get(...params) as any).cnt;
-  const rows  = db.prepare(
+  const total = Number((await dbGet(`SELECT COUNT(*) as cnt FROM jobs ${where}`, params))?.cnt || 0);
+  const rows  = await dbAll(
     `SELECT id, title, company, location, url, apply_url,
             salary_min, salary_max, salary_currency,
             tags, source, is_remote, scraped_at,
@@ -66,11 +68,15 @@ router.get('/', [
             apply_payload, description
      FROM jobs ${where}
      ORDER BY scraped_at DESC
-     LIMIT ? OFFSET ?`
-  ).all(...params, limit, offset) as any[];
+     LIMIT ? OFFSET ?`,
+    [...params, limit, offset],
+  );
 
-  // Parse JSON tags for each row
-  const jobs = rows.map(j => ({
+  return res.json({ jobs: rows.map(serializeJob), total, page, pages: Math.ceil(total / limit) });
+}));
+
+function serializeJob(j: any) {
+  return {
     ...j,
     tags:            (() => { try { return JSON.parse(j.tags || '[]');          } catch { return []; }  })(),
     applyPayload:    (() => { try { return JSON.parse(j.apply_payload || '{}'); } catch { return {}; }  })(),
@@ -83,57 +89,53 @@ router.get('/', [
     postedAgo:       timeAgo(j.posted_at),
     jobType:         j.job_type || 'full-time',
     experienceLevel: j.experience_level || '',
-    scrapedAt:       j.scraped_at,
-  }));
-
-  return res.json({ jobs, total, page, pages: Math.ceil(total / limit) });
-});
+    scrapedAt:       isoDate(j.scraped_at),
+  };
+}
 
 /**
  * GET /api/jobs/sources
  * Returns list of all unique sources for filter UI
  */
-router.get('/sources', (_req: Request, res: Response) => {
-  const db = getDB();
-  const sources = db.prepare('SELECT DISTINCT source FROM jobs ORDER BY source').all() as any[];
+router.get('/sources', asyncHandler(async (_req: Request, res: Response) => {
+  const sources = await dbAll('SELECT DISTINCT source FROM jobs ORDER BY source');
+  res.set('Cache-Control', 'public, max-age=300');
   return res.json(sources.map((s: any) => s.source));
-});
+}));
 
 /**
  * POST /api/jobs/apply/:jobId
- * Auto-apply to a job (auth required) — generates cover letter via AI
+ * Backward-compatible endpoint (used by the Python agents). Prepares the tailored
+ * application package and optionally records a status such as "applied" / "failed".
  */
-router.post('/apply/:jobId', requireAuth, async (req: AuthRequest, res: Response) => {
-  const db = getDB();
-  const { jobId } = req.params;
-  const userId = req.userId!;
+router.post('/apply/:jobId', requireAuth, prepareLimiter, param('jobId').isString().isLength({ min: 1, max: 64 }), asyncHandler(async (req: AuthRequest, res: Response) => {
+  if (!validationResult(req).isEmpty()) return res.status(400).json({ error: 'Invalid job id' });
+  const requested = String(req.body?.status || '');
+  const status = (APPLICATION_STATUSES as readonly string[]).includes(requested)
+    ? requested as ApplicationStatus : undefined;
+  const notes = typeof req.body?.notes === 'string' ? req.body.notes.slice(0, 5000) : undefined;
+  try {
+    const { application, created } = await prepareApplication(req.userId!, req.params.jobId, {
+      status, notes, requireCompleteProfile: false,
+    });
+    return res.status(created ? 201 : 200).json({
+      ...application,
+      applicationId: application!.id,
+    });
+  } catch (e) {
+    if (e instanceof ApplyError) return res.status(e.status).json({ error: e.message, ...e.extra });
+    throw e;
+  }
+}));
 
-  const job = db.prepare('SELECT * FROM jobs WHERE id = ?').get(jobId) as any;
+/**
+ * GET /api/jobs/:id
+ * Single job with full description
+ */
+router.get('/:id', param('id').isString().isLength({ max: 64 }), asyncHandler(async (req: Request, res: Response) => {
+  const job = await dbGet('SELECT * FROM jobs WHERE id = ?', [req.params.id]);
   if (!job) return res.status(404).json({ error: 'Job not found' });
-
-  const existing = db.prepare(
-    'SELECT id FROM applications WHERE user_id = ? AND job_id = ?'
-  ).get(userId, jobId);
-  if (existing) return res.status(409).json({ error: 'Already applied' });
-
-  const user = db.prepare('SELECT * FROM users WHERE id = ?').get(userId) as any;
-
-  let coverLetter = '';
-  try { coverLetter = await generateCoverLetter(user, job); }
-  catch (e) { console.error('AI cover letter error:', e); }
-
-  const appId = uuidv4();
-  db.prepare(
-    `INSERT INTO applications (id, user_id, job_id, status, cover_letter)
-     VALUES (?, ?, ?, 'pending', ?)`
-  ).run(appId, userId, jobId, coverLetter);
-
-  return res.status(201).json({
-    applicationId: appId,
-    status: 'pending',
-    coverLetter,
-    applyUrl: job.apply_url || job.url,
-  });
-});
+  return res.json(serializeJob(job));
+}));
 
 export default router;

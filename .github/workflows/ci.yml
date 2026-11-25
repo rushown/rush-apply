@@ -1,0 +1,31 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Typecheck backend
+        run: npm run typecheck --workspace=backend
+      - name: Build backend + frontend
+        run: npm run build
+      - name: Python syntax check
+        run: python3 -m py_compile ai-agent/*.py rush-apply-agent/agent/*.py rush-apply-agent/main.py
+
+  docker:
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -f backend/Dockerfile -t rushapply-backend .
+      - run: docker build -f frontend/Dockerfile -t rushapply-frontend .
