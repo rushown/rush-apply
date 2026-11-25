@@ -135,12 +135,25 @@ function jobTags(job: JobLike): string[] {
 }
 
 /** Score how well a profile's skills cover a job's requirements (0–100). */
+/** Everything on the CV besides the skills list — evidence a candidate has a skill or role. */
+function profileText(p: Profile): string {
+  return [
+    p.title, p.summary,
+    ...p.experience.flatMap(e => [e.role, ...(e.bullets || [])]),
+    ...p.projects.flatMap(pr => [pr.name, pr.description]),
+    ...p.education.flatMap(ed => [ed.degree, ed.field || '']),
+    ...p.certifications,
+  ].filter(Boolean).join('\n').toLowerCase();
+}
+
 export function matchProfileToJob(profile: Profile, job: JobLike): MatchReport {
   const text = `${job.title}\n${jobTags(job).join(' ')}\n${job.description || ''}`.toLowerCase();
+  const cvText = profileText(profile);
   const userSkills = profile.skills.map(s => s.trim()).filter(Boolean);
-  const userLower = new Set(userSkills.map(s => s.toLowerCase()));
 
+  // Listed skills the job asks for
   const matched = userSkills.filter(s => containsTerm(text, s));
+  const has = new Set(matched.map(m => m.toLowerCase()));
 
   const required = new Set<string>();
   for (const term of SKILL_VOCAB) if (containsTerm(text, term)) required.add(term);
@@ -148,7 +161,14 @@ export function matchProfileToJob(profile: Profile, job: JobLike): MatchReport {
     const t = String(tag).toLowerCase().trim();
     if (t && t.length <= 30) required.add(t);
   }
-  const missing = [...required].filter(r => !userLower.has(r) && !matched.some(m => m.toLowerCase() === r));
+
+  const missing: string[] = [];
+  for (const r of required) {
+    if (has.has(r) || userSkills.some(s => s.toLowerCase() === r)) continue;
+    // Shown elsewhere on the CV (title, past roles, bullets, projects…) — counts as a match
+    if (containsTerm(cvText, r)) { matched.push(r); has.add(r); continue; }
+    missing.push(r);
+  }
 
   const denom = matched.length + missing.length;
   const score = denom === 0 ? null : Math.round((matched.length / denom) * 100);
