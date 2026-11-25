@@ -67,7 +67,7 @@ router.get('/', [
             posted_at, job_type, experience_level,
             apply_payload, description
      FROM jobs ${where}
-     ORDER BY scraped_at DESC
+     ORDER BY COALESCE(NULLIF(posted_at, ''), scraped_at) DESC, scraped_at DESC
      LIMIT ? OFFSET ?`,
     [...params, limit, offset],
   );
