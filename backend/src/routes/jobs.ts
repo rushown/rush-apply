@@ -65,7 +65,7 @@ router.get('/', [
             salary_min, salary_max, salary_currency,
             tags, source, is_remote, scraped_at,
             posted_at, job_type, experience_level,
-            apply_payload, description
+            substr(description, 1, 400) AS description  -- preview only; full text via /api/jobs/:id
      FROM jobs ${where}
      ORDER BY COALESCE(NULLIF(posted_at, ''), scraped_at) DESC, scraped_at DESC
      LIMIT ? OFFSET ?`,

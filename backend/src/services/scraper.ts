@@ -43,7 +43,7 @@ import { getDB } from '../db/database';
 const SCRAPE_WINDOW_HOURS = 72;   // 3-day window — matches confirmed productive run
 const DEFAULT_TIMEOUT_MS  = 15_000;
 const RSS_ITEM_LIMIT      = 50;
-const MAX_DESC_CHARS      = 2_000;
+const MAX_DESC_CHARS      = 8_000;   // requirements usually sit past the company blurb
 const MAX_RETRIES         = 3;
 
 // ─── Source health tracker ────────────────────────────────────────────────────

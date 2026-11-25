@@ -58,15 +58,16 @@ export default function ApplicationReview({ pkg, onChange, manage = false }: Pro
     window.open(`/print/application/${encodeURIComponent(pkg.id)}?doc=${doc}`, '_blank', 'noopener');
   };
 
-  const score = pkg.matchScore ?? 0;
-  const scoreColor = score >= 70 ? 'text-accent' : score >= 40 ? 'text-amber-400' : 'text-red-400';
+  const score = pkg.matchScore;
+  const scoreColor = score == null ? 'text-zinc-500'
+    : score >= 70 ? 'text-accent' : score >= 40 ? 'text-amber-400' : 'text-red-400';
 
   return (
     <div className="flex flex-col gap-5">
       {/* Match report */}
       <div className="glass rounded-xl p-4 flex flex-wrap gap-5 items-center">
         <div className="text-center">
-          <div className={`font-display text-3xl ${scoreColor}`}>{pkg.matchScore ?? '—'}<span className="text-base">%</span></div>
+          <div className={`font-display text-3xl ${scoreColor}`}>{score ?? '—'}{score != null && <span className="text-base">%</span>}</div>
           <div className="text-[10px] uppercase tracking-wider text-zinc-500">Skill match</div>
         </div>
         <div className="flex-1 min-w-[220px] space-y-2 text-xs">
