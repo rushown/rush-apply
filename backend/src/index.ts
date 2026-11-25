@@ -10,6 +10,7 @@ import authRoutes from './routes/auth';
 import jobRoutes from './routes/jobs';
 import userRoutes from './routes/user';
 import applicationRoutes from './routes/applications';
+import internalRoutes from './routes/internal';
 
 const app = express();
 
@@ -52,6 +53,8 @@ app.use('/api', rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: 'Too many requests — please slow down' },
+  // Automation endpoints are key-protected and called in long batches
+  skip: (req) => req.path.startsWith('/internal/'),
 }));
 
 /** Stricter limit on credential endpoints — brute-force protection */
@@ -80,6 +83,7 @@ app.use('/api/auth', authRoutes);
 app.use('/api/jobs', jobRoutes);
 app.use('/api/user', userRoutes);
 app.use('/api/applications', applicationRoutes);
+app.use('/api/internal', internalRoutes);
 
 /** Unknown API route */
 app.use('/api', (_req, res) => res.status(404).json({ error: 'Not found' }));

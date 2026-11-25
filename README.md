@@ -103,6 +103,15 @@ npm run dev
 
 Fill in your profile once. Let it run. Check your dashboard.
 
+### One-command autopilot with a local LLM
+
+```bash
+../local-llm/setup.sh                       # once: llama.cpp + Qwen2.5-1.5B (~1.1 GB)
+rushapply --email you@example.com           # or: ./scripts/autoapply.sh
+```
+
+`rushapply` starts the local LLM (a Claude-compatible API on `:8090`), then RushApply (`:3000`) wired to it, with no cloud AI fallback. It resets the job pool, scrapes fresh listings, and prepares a tailored CV and cover letter for the newest jobs that match your CV. Each one lands on your dashboard as a draft. Nothing is sent to employers: review each draft, submit it on the employer's site, then mark it submitted. Options: `--limit N|all` (default 20), `--min-match %` (default 30), `--exit` (stop the servers when done). Defaults can go in `.autoapply.env`.
+
 ### Production deployment (Docker)
 
 ```bash

@@ -1025,7 +1025,7 @@ function cleanupOldJobs(): number {
 
 let scrapeInProgress = false;
 
-async function runScrape(): Promise<void> {
+export async function runScrape(): Promise<void> {
   if (scrapeInProgress) {
     console.log('[scraper] Previous run still in progress — skipping this tick');
     return;

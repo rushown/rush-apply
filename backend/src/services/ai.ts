@@ -1,7 +1,9 @@
 /**
  * ai.ts — AI generation for CVs, cover letters and form answers.
  *
- * Provider chain: Pollinations (free) → Groq (if GROQ_API_KEY) → deterministic fallback.
+ * Provider chain: Anthropic-compatible (if ANTHROPIC_API_KEY — real Claude or the local-llm
+ * gateway) → Pollinations (free) → Groq (if GROQ_API_KEY) → deterministic fallback.
+ * AI_PROVIDERS reorders/restricts the chain.
  * Every public generator ALWAYS returns usable output; the AI is an enhancement,
  * never a hard dependency of the apply flow.
  */
@@ -83,15 +85,74 @@ async function callGroq(messages: Msg[]): Promise<string> {
   return text;
 }
 
+/**
+ * Anthropic Messages API — the real Claude API, or any compatible server
+ * (e.g. the local-llm gateway) via ANTHROPIC_BASE_URL.
+ */
+async function callAnthropic(messages: Msg[]): Promise<string> {
+  const base = (process.env.ANTHROPIC_BASE_URL || 'https://api.anthropic.com').replace(/\/+$/, '');
+  const system = messages.filter(m => m.role === 'system').map(m => m.content).join('\n\n');
+  const turns = messages.filter(m => m.role !== 'system')
+    .map(m => ({ role: m.role === 'assistant' ? 'assistant' : 'user', content: m.content }));
+  const timeout = Number(process.env.AI_TIMEOUT_MS) || 60_000;
+
+  for (let attempt = 0; ; attempt++) {
+    const response = await fetch(`${base}/v1/messages`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-api-key': process.env.ANTHROPIC_API_KEY || '',
+        'anthropic-version': '2023-06-01',
+      },
+      body: JSON.stringify({
+        model: process.env.ANTHROPIC_MODEL || 'claude-sonnet-5-5',
+        max_tokens: 1800, temperature: 0.4,
+        ...(system ? { system } : {}),
+        messages: turns,
+      }),
+      signal: AbortSignal.timeout(timeout),
+    });
+    // 429 rate limit / 529 overloaded — one retry after a short pause
+    if ((response.status === 429 || response.status === 529) && attempt === 0) {
+      await new Promise(r => setTimeout(r, 3000));
+      continue;
+    }
+    if (!response.ok) throw new Error(`Anthropic API error: ${response.status}`);
+    const data = await response.json() as any;
+    const text = cleanAIText((data.content || []).filter((b: any) => b.type === 'text').map((b: any) => b.text).join(''));
+    if (!text) throw new Error('Anthropic API returned no text');
+    return text;
+  }
+}
+
+/**
+ * Providers tried in order. AI_PROVIDERS overrides the order and can restrict it,
+ * e.g. AI_PROVIDERS=anthropic keeps everything on a local model with no cloud fallback.
+ */
+function providerChain(): Array<(m: Msg[], retries: number) => Promise<string>> {
+  const all: Record<string, ((m: Msg[], retries: number) => Promise<string>) | null> = {
+    anthropic: process.env.ANTHROPIC_API_KEY ? (m) => callAnthropic(m) : null,
+    pollinations: (m, retries) => callPollinations(m, retries),
+    groq: process.env.GROQ_API_KEY ? (m) => callGroq(m) : null,
+  };
+  const order = (process.env.AI_PROVIDERS || 'anthropic,pollinations,groq')
+    .split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
+  return order.map(name => all[name]).filter((f): f is NonNullable<typeof f> => !!f);
+}
+
 /** Call the provider chain. Throws only if every provider fails. */
 async function callAI(messages: Msg[], retries = 2): Promise<string> {
   if (process.env.AI_DISABLED === 'true') throw new Error('AI disabled');
-  try {
-    return await callPollinations(messages, retries);
-  } catch (e) {
-    if (process.env.GROQ_API_KEY) return callGroq(messages);
-    throw e;
+  const chain = providerChain();
+  if (!chain.length) throw new Error('No AI provider configured');
+  let lastError: unknown;
+  for (const provider of chain) {
+    try { return await provider(messages, retries); } catch (e) {
+      lastError = e;
+      console.warn('[ai] provider failed:', (e as Error).message);
+    }
   }
+  throw lastError;
 }
 
 function parseJSON<T>(raw: string): T | null {
