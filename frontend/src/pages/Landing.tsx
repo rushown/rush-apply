@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { motion } from 'framer-motion';
 import { Link } from 'react-router-dom';
 import { useJobStore, useAuthStore, useAppStore } from '../store';
-import JobCard from '../components/features/JobCard';
+import JobCard, { isSubmitted } from '../components/features/JobCard';
 import { JobCardSkeleton } from '../components/ui/Skeletons';
 import { api } from '../utils/api';
 
@@ -19,10 +19,16 @@ export default function Landing() {
   useDebouncedEffect(inputVal, () => { if (inputVal !== search) { setSearch(inputVal); fetchJobs(1); } });
 
   useEffect(() => { api.getSources().then(setSources).catch(() => {}); }, []);
-  useEffect(() => { fetchJobs(1); }, [source, remoteOnly, salaryMin, fetchJobs]);
+  // Refetch on sign-in/out too: the server hides jobs the user has already applied to
+  useEffect(() => { fetchJobs(1); }, [source, remoteOnly, salaryMin, fetchJobs, user?.id]);
   // Know which jobs already have an application (for card badges)
   useEffect(() => { if (user) fetchApplications(); }, [user?.id, fetchApplications]);
 
+  const applications = useAppStore(s => s.applications);
+  // Jobs submitted since this page loaded are hidden client-side until the next fetch
+  const submittedOnPage = user
+    ? jobs.filter(j => isSubmitted(applications.find(a => a.jobId === j.id)?.status)).length : 0;
+  const shownTotal = Math.max(0, total - submittedOnPage);
   const pages = Math.max(1, Math.ceil(total / 20));
   const goPage = (p: number) => { fetchJobs(p); window.scrollTo({ top: 0, behavior: 'smooth' }); };
 
@@ -37,7 +43,7 @@ export default function Landing() {
       >
         <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-accent/10 border border-accent/20 text-accent text-xs font-mono mb-5">
           <span className="w-1.5 h-1.5 bg-accent rounded-full animate-pulse-soft" />
-          {total > 0 ? `${total.toLocaleString()} live jobs` : 'AI-powered job agent'}
+          {shownTotal > 0 ? `${shownTotal.toLocaleString()} live jobs` : 'AI-powered job agent'}
         </div>
         <h1 className="font-display text-5xl md:text-6xl text-white tracking-tight leading-[1.05] mb-4">
           Apply to 100 jobs<br />
@@ -114,7 +120,7 @@ export default function Landing() {
       {/* Result count */}
       <div className="flex items-center justify-between mb-5">
         <p className="text-zinc-600 text-sm font-mono">
-          {loading ? 'Fetching...' : `${total.toLocaleString()} jobs`}
+          {loading ? 'Fetching...' : `${shownTotal.toLocaleString()} jobs`}
           {source && <span className="text-zinc-700"> · {source}</span>}
           {remoteOnly && <span className="text-zinc-700"> · remote</span>}
         </p>

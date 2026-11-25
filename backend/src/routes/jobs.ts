@@ -1,12 +1,17 @@
 import { Router, Request, Response } from 'express';
 import { query, param, validationResult } from 'express-validator';
 import { dbAll, dbGet } from '../db/database';
-import { requireAuth, AuthRequest, asyncHandler } from '../middleware/auth';
+import { requireAuth, optionalAuth, AuthRequest, asyncHandler } from '../middleware/auth';
 import {
   isoDate, prepareApplication, prepareLimiter, ApplyError, APPLICATION_STATUSES, ApplicationStatus,
 } from './applications';
 
 const router = Router();
+
+/** The feed only ever shows this many of the newest jobs. */
+const FEED_CAP = Number(process.env.JOB_FEED_CAP) || 500;
+/** Applications in these states are still in progress — the job stays in the feed. */
+const OPEN_STATUSES = ['draft', 'pending'];
 
 function timeAgo(iso: string): string {
   if (!iso) return 'recently';
@@ -27,7 +32,7 @@ function timeAgo(iso: string): string {
  * GET /api/jobs
  * Paginated, filterable job listings — returns location, salary, applyUrl
  */
-router.get('/', [
+router.get('/', optionalAuth, [
   query('page').optional().isInt({ min: 1 }),
   query('limit').optional().isInt({ min: 1, max: 50 }),
   query('search').optional().isString().trim().isLength({ max: 120 }),
@@ -35,7 +40,7 @@ router.get('/', [
   query('location').optional().isString().trim().isLength({ max: 120 }),
   query('remote').optional().isBoolean(),
   query('salaryMin').optional().isInt({ min: 0 }),
-], asyncHandler(async (req: Request, res: Response) => {
+], asyncHandler(async (req: AuthRequest, res: Response) => {
   const errors = validationResult(req);
   if (!errors.isEmpty()) return res.status(400).json({ error: 'Invalid filters' });
   const page      = Math.min(parseInt(req.query.page as string) || 1, 1000);
@@ -58,16 +63,26 @@ router.get('/', [
   if (location)  { where += ' AND location LIKE ?'; params.push(`%${location}%`); }
   if (remoteOnly){ where += ' AND is_remote = 1'; }
   if (salaryMin) { where += ' AND salary_min >= ?'; params.push(salaryMin); }
+  // Jobs the signed-in user has applied to leave their feed (drafts stay until submitted)
+  if (req.userId) {
+    where += ` AND id NOT IN (SELECT job_id FROM applications WHERE user_id = ?
+               AND status NOT IN (${OPEN_STATUSES.map(() => '?').join(', ')}))`;
+    params.push(req.userId, ...OPEN_STATUSES);
+  }
 
-  const total = Number((await dbGet(`SELECT COUNT(*) as cnt FROM jobs ${where}`, params))?.cnt || 0);
-  const rows  = await dbAll(
+  // Only the newest FEED_CAP matching jobs are ever listed
+  const order = `ORDER BY COALESCE(NULLIF(posted_at, ''), scraped_at) DESC, scraped_at DESC, id`;
+  const feed = `SELECT * FROM jobs ${where} ${order} LIMIT ${FEED_CAP}`;
+
+  const total = Number((await dbGet(`SELECT COUNT(*) as cnt FROM (${feed}) feed`, params))?.cnt || 0);
+  const rows  = offset >= total ? [] : await dbAll(
     `SELECT id, title, company, location, url, apply_url,
             salary_min, salary_max, salary_currency,
             tags, source, is_remote, scraped_at,
             posted_at, job_type, experience_level,
             substr(description, 1, 400) AS description  -- preview only; full text via /api/jobs/:id
-     FROM jobs ${where}
-     ORDER BY COALESCE(NULLIF(posted_at, ''), scraped_at) DESC, scraped_at DESC
+     FROM (${feed}) feed
+     ${order}
      LIMIT ? OFFSET ?`,
     [...params, limit, offset],
   );

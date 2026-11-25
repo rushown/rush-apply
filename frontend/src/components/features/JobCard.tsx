@@ -35,6 +35,9 @@ function timeAgo(dateStr: string): string {
   return `${Math.floor(h / 24)}d ago`;
 }
 
+/** Applications past draft/pending have been sent — their jobs drop out of the feed. */
+export const isSubmitted = (status?: string) => !!status && status !== 'draft' && status !== 'pending';
+
 export default function JobCard({ job, index }: Props) {
   const { user } = useAuthStore();
   const setAuthOpen = useAppStore(s => s.setAuthOpen);
@@ -50,6 +53,10 @@ export default function JobCard({ job, index }: Props) {
     if (!user) { setAuthOpen(true); return; }
     setApplyOpen(true);
   };
+
+  // Once submitted, the job leaves the feed — but keep the card (and its open
+  // modal) until the user closes the modal, so they see the confirmation.
+  if (user && isSubmitted(existing?.status) && !applyOpen) return null;
 
   return (
     <>

@@ -24,6 +24,18 @@ export function requireAuth(req: AuthRequest, res: Response, next: NextFunction)
   }
 }
 
+/** Like requireAuth, but never rejects: sets req.userId when a valid session is present. */
+export function optionalAuth(req: AuthRequest, _res: Response, next: NextFunction): void {
+  const header = req.headers.authorization;
+  const token = req.cookies?.token || (header?.startsWith('Bearer ') ? header.slice(7) : undefined);
+  if (token) {
+    try {
+      req.userId = (jwt.verify(token, config.jwtSecret, { algorithms: ['HS256'] }) as { userId: string }).userId;
+    } catch { /* anonymous */ }
+  }
+  next();
+}
+
 /** Validate internal API key for agent-to-backend calls (constant-time compare). */
 export function requireApiKey(req: Request, res: Response, next: NextFunction): void {
   const key = String(req.headers['x-api-key'] || '');
