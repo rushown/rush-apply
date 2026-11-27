@@ -106,7 +106,7 @@ Fill in your profile once. Let it run. Check your dashboard.
 ### One-command autopilot with a local LLM
 
 ```bash
-../local-llm/setup.sh                       # once: llama.cpp + Qwen2.5-1.5B (~1.1 GB)
+../local-llm/setup.sh                       # once: llama.cpp + Qwen2.5-3B (~2.1 GB)
 rushapply --email you@example.com           # or: ./scripts/autoapply.sh
 ```
 

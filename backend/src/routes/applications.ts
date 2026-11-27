@@ -156,7 +156,10 @@ export async function prepareApplication(
       return { application: await getApplication(userId, winner.id), created: false };
     }
   }
-  return { application: await getApplication(userId, id), created: !existing };
+  return {
+    application: await getApplication(userId, id), created: !existing,
+    ai: { cv: cvAI, coverLetter: cover.aiGenerated },
+  };
 }
 
 async function updateStatus(userId: string, id: string, status: ApplicationStatus, notes?: string) {

@@ -40,11 +40,45 @@ async function userByEmail(email: string) {
 router.post('/refresh-jobs', asyncHandler(async (_req: Request, res: Response) => {
   const t0 = Date.now();
   const marks = OPEN_STATUSES.map(() => '?').join(', ');
+  const count = async () => Number((await dbGet('SELECT COUNT(*) AS n FROM jobs'))?.n || 0);
+  const before = await count();
+
+  // Keep a copy so a failed scrape (network down, boards timing out) can't wipe the pool
+  await dbRun('DROP TABLE IF EXISTS refresh_backup_apps');
+  await dbRun('DROP TABLE IF EXISTS refresh_backup_jobs');
+  await dbRun(`CREATE TABLE refresh_backup_apps AS SELECT * FROM applications WHERE status IN (${marks})`, OPEN_STATUSES);
   const removedDrafts = await dbRun(`DELETE FROM applications WHERE status IN (${marks})`, OPEN_STATUSES);
+  await dbRun('CREATE TABLE refresh_backup_jobs AS SELECT * FROM jobs WHERE id NOT IN (SELECT job_id FROM applications)');
   const removedJobs = await dbRun('DELETE FROM jobs WHERE id NOT IN (SELECT job_id FROM applications)');
-  await runScrape();
-  const jobs = Number((await dbGet('SELECT COUNT(*) AS n FROM jobs'))?.n || 0);
-  res.json({ removedDrafts, removedJobs, jobs, seconds: Math.round((Date.now() - t0) / 1000) });
+
+  let restored = false;
+  try {
+    await runScrape();
+    const kept = before - removedJobs;
+    const fresh = (await count()) - kept;
+    const minFresh = Math.min(removedJobs, Math.max(50, Math.round(removedJobs * 0.3)));
+    if (fresh < minFresh) {
+      restored = true;
+      console.warn(`[refresh] only ${fresh} jobs scraped (need ${minFresh}) — restoring the previous pool`);
+    }
+  } catch (e) {
+    restored = true;
+    console.error('[refresh] scrape failed — restoring the previous pool:', (e as Error).message);
+  }
+  if (restored) {
+    await dbRun('INSERT INTO jobs SELECT * FROM refresh_backup_jobs WHERE url NOT IN (SELECT url FROM jobs)');
+    await dbRun(`INSERT INTO applications SELECT * FROM refresh_backup_apps
+                 WHERE job_id IN (SELECT id FROM jobs)
+                   AND NOT EXISTS (SELECT 1 FROM applications a
+                                   WHERE a.user_id = refresh_backup_apps.user_id AND a.job_id = refresh_backup_apps.job_id)`);
+  }
+  await dbRun('DROP TABLE refresh_backup_apps');
+  await dbRun('DROP TABLE refresh_backup_jobs');
+
+  res.json({
+    removedDrafts: restored ? 0 : removedDrafts, removedJobs: restored ? 0 : removedJobs,
+    jobs: await count(), restored, seconds: Math.round((Date.now() - t0) / 1000),
+  });
 }));
 
 /** Newest feed jobs (same rules as the UI feed) the user hasn't applied to, scored by keyword match. */
@@ -79,7 +113,8 @@ router.post('/auto-apply/plan', [
   const seen = new Set<string>();
   const key = (j: any) => `${j.title}|${j.company}`.toLowerCase().replace(/[^a-z0-9|]+/g, ' ').trim();
   const eligible = scored.filter(s => {
-    if (s.match.score === null || s.match.score < minMatch) return false;
+    // minMatch 0 = every job, including ones with no recognisable skills to score
+    if (minMatch > 0 && (s.match.score === null || s.match.score < minMatch)) return false;
     const k = key(s.job);
     if (seen.has(k)) return false;
     seen.add(k);
@@ -107,9 +142,9 @@ router.post('/auto-apply/prepare', [
   if (!user) return res.status(404).json({ error: `No RushApply account for ${req.body.email}` });
   try {
     const t0 = Date.now();
-    const { application, created } = await prepareApplication(user.id, req.body.jobId);
+    const { application, created, ai } = await prepareApplication(user.id, req.body.jobId);
     return res.status(created ? 201 : 200).json({
-      id: application!.id, created, aiGenerated: application!.aiGenerated,
+      id: application!.id, created, aiGenerated: application!.aiGenerated, ai,
       matchScore: application!.matchScore, seconds: Math.round((Date.now() - t0) / 1000),
     });
   } catch (e) {

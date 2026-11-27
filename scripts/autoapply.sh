@@ -117,7 +117,11 @@ split() { BODY="$(sed '$d' <<<"$1")"; CODE="$(tail -n1 <<<"$1")"; }
 say "Resetting jobs and scraping fresh listings"
 split "$(api POST /refresh-jobs)"
 [ "$CODE" = 200 ] || die "Refresh failed ($CODE): $BODY"
-ok "$(jq -r '"removed \(.removedJobs) old jobs + \(.removedDrafts) unsent drafts → \(.jobs) fresh jobs (\(.seconds)s)"' <<<"$BODY")"
+if [ "$(jq -r '.restored' <<<"$BODY")" = true ]; then
+  echo "  ${c_err}!${c_off} Job boards returned too few listings (network?) — kept the previous $(jq -r .jobs <<<"$BODY") jobs and drafts"
+else
+  ok "$(jq -r '"removed \(.removedJobs) old jobs + \(.removedDrafts) unsent drafts → \(.jobs) fresh jobs (\(.seconds)s)"' <<<"$BODY")"
+fi
 
 # ── 4. Pick jobs and prepare applications ────────────────────────────────────
 say "Choosing jobs for $EMAIL ${c_dim}(newest first, match ≥ ${MIN_MATCH}%, limit ${LIMIT/#0/all})${c_off}"
@@ -131,17 +135,20 @@ ok "$(jq -r '"\(.feed) jobs in feed, \(.eligible) match ≥ '"$MIN_MATCH"'%"' <<
 START=$SECONDS; DONE=0; FAILED=0; i=0
 while IFS=$'\t' read -r id title company match; do
   i=$((i + 1))
-  printf '  [%d/%d] %-48.48s %3s%%  ' "$i" "$TOTAL" "$title — $company" "$match"
+  printf '  [%d/%d] %-48.48s %4s  ' "$i" "$TOTAL" "$title — $company" "$match"
   split "$(api POST /auto-apply/prepare "$(jq -nc --arg e "$EMAIL" --arg j "$id" '{email:$e, jobId:$j}')")"
   if [ "$CODE" = 200 ] || [ "$CODE" = 201 ]; then
     DONE=$((DONE + 1))
-    jq -r 'if .created then "\u001b[32m✓\u001b[0m \(.seconds)s" + (if .aiGenerated then "" else " (template — LLM failed)" end)
+    jq -r 'def part(n; ok): if ok == false then [n] else [] end;
+           if .created then "\u001b[32m✓\u001b[0m \(.seconds)s"
+             + ((part("CV"; .ai.cv) + part("cover letter"; .ai.coverLetter)) as $t
+                | if ($t|length) > 0 then " \u001b[33m(template \($t|join(" + ")) — LLM output unusable)\u001b[0m" else "" end)
            else "\u001b[2m· already prepared\u001b[0m" end' <<<"$BODY"
   else
     FAILED=$((FAILED + 1))
     echo "${c_err}✗${c_off} $(jq -r '.error // "error"' <<<"$BODY" 2>/dev/null || echo "HTTP $CODE")"
   fi
-done < <(jq -r '.jobs[] | [.id, .title, .company, (.match|tostring)] | @tsv' <<<"$BODY")
+done < <(jq -r '.jobs[] | [.id, .title, .company, (if .match == null then "—" else "\(.match)%" end)] | @tsv' <<<"$BODY")
 
 echo
 say "Done: $DONE prepared, $FAILED failed in $(( (SECONDS - START) / 60 ))m $(( (SECONDS - START) % 60 ))s"
