@@ -110,7 +110,18 @@ Fill in your profile once. Let it run. Check your dashboard.
 rushapply --email you@example.com           # or: ./scripts/autoapply.sh
 ```
 
-`rushapply` starts the local LLM (a Claude-compatible API on `:8090`), then RushApply (`:3000`) wired to it, with no cloud AI fallback. It resets the job pool, scrapes fresh listings, and prepares a tailored CV and cover letter for the newest jobs that match your CV. Each one lands on your dashboard as a draft. Nothing is sent to employers: review each draft, submit it on the employer's site, then mark it submitted. Options: `--limit N|all` (default 20), `--min-match %` (default 30), `--exit` (stop the servers when done). Defaults can go in `.autoapply.env`.
+`rushapply` starts the local LLM (a Claude-compatible API on `:8090`), then RushApply (`:3000`) wired to it, with no cloud AI fallback. It resets the job pool, scrapes fresh listings, and prepares a tailored CV and cover letter for the newest jobs that match your CV. Each one lands on your dashboard as a draft. Nothing is sent to employers: review each draft, submit it on the employer's site, then mark it submitted. Options: `--limit N|all` (default 20), `--min-match %` (default 30), `--only tech|keyword,…` / `--exclude keyword,…` (role filter), `--exit` (stop the servers when done). Defaults can go in `.autoapply.env`.
+
+### Autopilot from the web dashboard
+
+With the backend running (`npm run dev`, or Docker), signed-in users get an **Autopilot** panel on the dashboard. They choose roles (tech & internships, all jobs, or custom title keywords), how many, and a minimum skill match, then press **Start autopilot**. The server starts the local LLM if needed (`../local-llm`, set up once with `setup.sh`), optionally fetches fresh listings and replaces that user's unsent drafts, then prepares each application with the local model only. The panel shows live progress and has a stop button; drafts appear in the list as they're made.
+
+- One run at a time per server (the local model is CPU-bound); other users see it's busy.
+- Runs are per user: only that user's unsent drafts are ever replaced. The global job-pool reset stays CLI-only.
+- A run cut short by a restart is shown as interrupted; nothing is left half-written.
+- Not available on serverless deployments (Vercel). In Docker, run the LLM on the host and set `LOCAL_LLM_URL` / `LOCAL_LLM_API_KEY` (see `.env.example`).
+
+The CLI (`rushapply`) still works for headless or scheduled runs and accepts `--only tech` for the same role preset.
 
 ### Production deployment (Docker)
 

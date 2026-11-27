@@ -45,9 +45,29 @@ CREATE TABLE IF NOT EXISTS applications (
   UNIQUE(user_id, job_id)
 );
 
+-- Web autopilot runs: one row per batch, progress updated as it goes
+CREATE TABLE IF NOT EXISTS autopilot_runs (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id),
+  status TEXT NOT NULL,            -- running | done | cancelled | failed | interrupted
+  stage TEXT DEFAULT '',
+  options TEXT DEFAULT '{}',
+  total INTEGER DEFAULT 0,
+  done INTEGER DEFAULT 0,
+  failed INTEGER DEFAULT 0,
+  fallbacks INTEGER DEFAULT 0,
+  skipped INTEGER DEFAULT 0,
+  current_job TEXT DEFAULT '',
+  log TEXT DEFAULT '[]',
+  error TEXT DEFAULT '',
+  started_at TEXT NOT NULL,
+  finished_at TEXT
+);
+
 CREATE INDEX IF NOT EXISTS idx_jobs_source   ON jobs(source);
 CREATE INDEX IF NOT EXISTS idx_jobs_scraped  ON jobs(scraped_at DESC);
 CREATE INDEX IF NOT EXISTS idx_jobs_location ON jobs(location);
 CREATE INDEX IF NOT EXISTS idx_jobs_remote   ON jobs(is_remote);
 CREATE INDEX IF NOT EXISTS idx_apps_user     ON applications(user_id);
 CREATE INDEX IF NOT EXISTS idx_apps_status   ON applications(status);
+CREATE INDEX IF NOT EXISTS idx_autopilot_user ON autopilot_runs(user_id, started_at);

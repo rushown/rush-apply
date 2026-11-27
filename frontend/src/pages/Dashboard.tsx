@@ -3,6 +3,7 @@ import { motion } from 'framer-motion';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuthStore, useAppStore } from '../store';
 import { StatCardSkeleton } from '../components/ui/Skeletons';
+import AutopilotPanel from '../components/features/AutopilotPanel';
 import { STATUS_OPTIONS, type ApplicationStatus } from '../types';
 
 const STATUS_COLORS: Record<string, string> = {
@@ -96,6 +97,8 @@ export default function Dashboard() {
             </motion.div>
           ))}
       </div>
+
+      {!user.gaps?.length && <AutopilotPanel onProgress={fetchApplications} />}
 
       <div className="glass rounded-xl overflow-hidden">
         <div className="px-5 py-3 border-b border-white/[0.06] flex flex-wrap items-center gap-1">

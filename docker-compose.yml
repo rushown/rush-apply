@@ -15,6 +15,9 @@ services:
       TRUST_PROXY: "1"
     volumes:
       - rushapply-data:/app/data
+    # Lets the autopilot reach a local LLM running on the host (LOCAL_LLM_URL=http://host.docker.internal:8090)
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     expose:
       - "8080"
     # Declared here too: podman ignores Dockerfile HEALTHCHECK, and the frontend waits on it.

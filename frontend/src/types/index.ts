@@ -101,3 +101,36 @@ export interface JobsResponse {
   page: number;
   pages: number;
 }
+
+// ─── Autopilot ────────────────────────────────────────────────────────────────
+
+export interface AutopilotOptions {
+  limit: number;                      // 0 = all eligible (server caps it)
+  minMatch: number;
+  roles: 'tech' | 'all' | string[];
+  refreshJobs: boolean;
+  replaceDrafts: boolean;
+}
+
+export interface AutopilotLogEntry {
+  title: string; company: string; ok: boolean; seconds: number; note?: string; applicationId?: string;
+}
+
+export type AutopilotRunStatus = 'running' | 'done' | 'cancelled' | 'failed' | 'interrupted';
+
+export interface AutopilotRun {
+  id: string; status: AutopilotRunStatus; stage: string; options: Partial<AutopilotOptions>;
+  total: number; done: number; failed: number; fallbacks: number; skipped: number;
+  currentJob: string | null; log: AutopilotLogEntry[]; error: string | null;
+  startedAt: string; finishedAt: string | null;
+}
+
+export interface AutopilotStatus {
+  available: boolean;
+  reason: string | null;
+  llm: { installed: boolean; running: boolean; model: string | null; url: string; managed: boolean } | null;
+  maxJobs: number;
+  run: AutopilotRun | null;
+  busy: boolean;
+  history: AutopilotRun[];
+}

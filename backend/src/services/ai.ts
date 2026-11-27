@@ -8,6 +8,17 @@
  * never a hard dependency of the apply flow.
  */
 
+import { AsyncLocalStorage } from 'async_hooks';
+
+/**
+ * Per-call override of the Anthropic-compatible provider. The web autopilot runs its
+ * batch inside withAIOverride() so it uses the local LLM only, without changing the
+ * provider chain for every other request the server handles.
+ */
+export interface AIOverride { baseUrl: string; apiKey: string; model: string; timeoutMs: number; }
+const aiOverride = new AsyncLocalStorage<AIOverride>();
+export const withAIOverride = <T>(o: AIOverride, fn: () => Promise<T>): Promise<T> => aiOverride.run(o, fn);
+
 const POLLINATIONS_URL = process.env.POLLINATIONS_API_URL || 'https://text.pollinations.ai/';
 const GROQ_MODEL = process.env.GROQ_MODEL || 'llama-3.1-8b-instant';
 
@@ -90,22 +101,23 @@ async function callGroq(messages: Msg[]): Promise<string> {
  * (e.g. the local-llm gateway) via ANTHROPIC_BASE_URL.
  */
 async function callAnthropic(messages: Msg[]): Promise<string> {
-  const base = (process.env.ANTHROPIC_BASE_URL || 'https://api.anthropic.com').replace(/\/+$/, '');
+  const o = aiOverride.getStore();
+  const base = (o?.baseUrl || process.env.ANTHROPIC_BASE_URL || 'https://api.anthropic.com').replace(/\/+$/, '');
   const system = messages.filter(m => m.role === 'system').map(m => m.content).join('\n\n');
   const turns = messages.filter(m => m.role !== 'system')
     .map(m => ({ role: m.role === 'assistant' ? 'assistant' : 'user', content: m.content }));
-  const timeout = Number(process.env.AI_TIMEOUT_MS) || 60_000;
+  const timeout = o?.timeoutMs || Number(process.env.AI_TIMEOUT_MS) || 60_000;
 
   for (let attempt = 0; ; attempt++) {
     const response = await fetch(`${base}/v1/messages`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'x-api-key': process.env.ANTHROPIC_API_KEY || '',
+        'x-api-key': o?.apiKey ?? process.env.ANTHROPIC_API_KEY ?? '',
         'anthropic-version': '2023-06-01',
       },
       body: JSON.stringify({
-        model: process.env.ANTHROPIC_MODEL || 'claude-sonnet-5-5',
+        model: o?.model || process.env.ANTHROPIC_MODEL || 'claude-sonnet-5-5',
         max_tokens: 1800, temperature: 0.4,
         ...(system ? { system } : {}),
         messages: turns,
@@ -131,10 +143,11 @@ async function callAnthropic(messages: Msg[]): Promise<string> {
  */
 function providerChain(): Array<(m: Msg[], retries: number) => Promise<string>> {
   const all: Record<string, ((m: Msg[], retries: number) => Promise<string>) | null> = {
-    anthropic: process.env.ANTHROPIC_API_KEY ? (m) => callAnthropic(m) : null,
+    anthropic: (aiOverride.getStore() || process.env.ANTHROPIC_API_KEY) ? (m) => callAnthropic(m) : null,
     pollinations: (m, retries) => callPollinations(m, retries),
     groq: process.env.GROQ_API_KEY ? (m) => callGroq(m) : null,
   };
+  if (aiOverride.getStore()) return [all.anthropic!];  // overridden: that provider only, no cloud fallback
   const order = (process.env.AI_PROVIDERS || 'anthropic,pollinations,groq')
     .split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
   return order.map(name => all[name]).filter((f): f is NonNullable<typeof f> => !!f);

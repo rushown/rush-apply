@@ -11,6 +11,9 @@ import jobRoutes from './routes/jobs';
 import userRoutes from './routes/user';
 import applicationRoutes from './routes/applications';
 import internalRoutes from './routes/internal';
+import autopilotRoutes from './routes/autopilot';
+import { markInterruptedRuns } from './services/autopilot';
+import * as localLLM from './services/localLLM';
 
 const app = express();
 
@@ -53,8 +56,9 @@ app.use('/api', rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: 'Too many requests — please slow down' },
-  // Automation endpoints are key-protected and called in long batches
-  skip: (req) => req.path.startsWith('/internal/'),
+  // Automation endpoints are key-protected and called in long batches.
+  // Autopilot progress is polled by the dashboard (signed-in, read-only)
+  skip: (req) => req.path.startsWith('/internal/') || (req.method === 'GET' && req.path === '/autopilot'),
 }));
 
 /** Stricter limit on credential endpoints — brute-force protection */
@@ -84,6 +88,7 @@ app.use('/api/jobs', jobRoutes);
 app.use('/api/user', userRoutes);
 app.use('/api/applications', applicationRoutes);
 app.use('/api/internal', internalRoutes);
+app.use('/api/autopilot', autopilotRoutes);
 
 /** Unknown API route */
 app.use('/api', (_req, res) => res.status(404).json({ error: 'Not found' }));
@@ -102,6 +107,7 @@ process.on('unhandledRejection', (reason) => console.error('[unhandledRejection]
 (async () => {
   await initDB();
   if (process.env.VERCEL) return; // serverless: no listener, no cron
+  await markInterruptedRuns();
 
   if (config.enableScraper) startJobScraper();
   else console.log('[scraper] disabled via DISABLE_SCRAPER=true');
@@ -110,6 +116,7 @@ process.on('unhandledRejection', (reason) => console.error('[unhandledRejection]
 
   const shutdown = (signal: string) => {
     console.log(`[shutdown] ${signal} received — closing server`);
+    localLLM.stop();   // only if this server started it
     server.close(() => { closeDB(); process.exit(0); });
     setTimeout(() => process.exit(1), 10_000).unref();
   };

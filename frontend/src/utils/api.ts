@@ -1,4 +1,6 @@
-import type { ApplicationPackage, Application, CV, JobsResponse, User, ApplicationStatus } from '../types';
+import type {
+  ApplicationPackage, Application, CV, JobsResponse, User, ApplicationStatus, AutopilotStatus, AutopilotOptions,
+} from '../types';
 
 const BASE = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '');
 
@@ -78,4 +80,9 @@ export const api = {
     apiFetch<ApplicationPackage>(`/api/applications/${encodeURIComponent(id)}`, json('PATCH', data)),
   deleteApplication: (id: string) =>
     apiFetch<{ ok: true }>(`/api/applications/${encodeURIComponent(id)}`, json('DELETE')),
+
+  /** Autopilot — batch-prepare drafts with the server's local AI */
+  getAutopilot: () => apiFetch<AutopilotStatus>('/api/autopilot', {}, 0),
+  startAutopilot: (opts: AutopilotOptions) => apiFetch<{ runId: string }>('/api/autopilot/runs', json('POST', opts)),
+  cancelAutopilot: () => apiFetch<{ ok: true }>('/api/autopilot/cancel', json('POST')),
 };

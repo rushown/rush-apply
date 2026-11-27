@@ -8,18 +8,16 @@
  */
 import { Router, Request, Response } from 'express';
 import { body, validationResult } from 'express-validator';
-import { dbAll, dbGet, dbRun } from '../db/database';
+import { dbGet, dbRun } from '../db/database';
 import { requireApiKey, asyncHandler } from '../middleware/auth';
 import { runScrape } from '../services/scraper';
-import { matchProfileToJob } from '../services/ai';
+import { planJobs, FEED_CAP, OPEN_STATUSES } from '../services/planner';
 import { rowToProfile, profileGaps } from '../services/profile';
 import { prepareApplication, ApplyError } from './applications';
 
 const router = Router();
 router.use(requireApiKey);
 
-const FEED_CAP = Number(process.env.JOB_FEED_CAP) || 500;
-const OPEN_STATUSES = ['draft', 'pending'];
 
 function invalid(req: Request, res: Response): boolean {
   const errors = validationResult(req);
@@ -98,54 +96,13 @@ router.post('/auto-apply/plan', [
   const gaps = profileGaps(profile);
   if (gaps.length) return res.status(422).json({ error: `Complete the CV first: add ${gaps.join(', ')}`, gaps });
 
-  const limit = req.body.limit === undefined ? 20 : Number(req.body.limit);  // 0 = every eligible job
-  const minMatch = Number(req.body.minMatch ?? 0);
-  const marks = OPEN_STATUSES.map(() => '?').join(', ');
-
-  const feed = await dbAll(
-    `SELECT j.id, j.title, j.company, j.description, j.tags, j.experience_level,
-            (SELECT a.status FROM applications a WHERE a.job_id = j.id AND a.user_id = ?) AS app_status
-     FROM jobs j
-     WHERE j.id NOT IN (SELECT job_id FROM applications WHERE user_id = ? AND status NOT IN (${marks}))
-     ORDER BY COALESCE(NULLIF(j.posted_at, ''), j.scraped_at) DESC, j.scraped_at DESC, j.id
-     LIMIT ${FEED_CAP}`,
-    [user.id, user.id, ...OPEN_STATUSES],
-  );
-
-  const scored = feed.map(j => ({ job: j, match: matchProfileToJob(profile, j) }));
-  // The same posting often appears on several boards — prepare it once
-  const seen = new Set<string>();
-  const key = (j: any) => `${j.title}|${j.company}`.toLowerCase().replace(/[^a-z0-9|]+/g, ' ').trim();
-  // Optional role filter: a job qualifies when its title contains one of the keywords,
-  // or a keyword names its experience level (e.g. "intern")
-  const only: string[] = (req.body.only || []).map((k: string) => k.toLowerCase().trim()).filter(Boolean);
-  const words = (list: string[]) => list.length
-    ? new RegExp(`(^|[^a-z0-9])(${list.map(k => k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})($|[^a-z0-9])`, 'i')
-    : null;
-  const excludeRe = words((req.body.exclude || []).map((k: string) => k.toLowerCase().trim()).filter(Boolean));
-  const onlyRe = words(only);
-  const roleOk = (j: any) => !(excludeRe && excludeRe.test(j.title || ''))
-    && (!onlyRe || onlyRe.test(j.title || '') || only.includes(String(j.experience_level || '').toLowerCase()));
-
-  const eligible = scored.filter(s => {
-    if (!roleOk(s.job)) return false;
-    // minMatch 0 = every job, including ones with no recognisable skills to score
-    if (minMatch > 0 && (s.match.score === null || s.match.score < minMatch)) return false;
-    const k = key(s.job);
-    if (seen.has(k)) return false;
-    seen.add(k);
-    return true;
+  const plan = await planJobs(user.id, profile, {
+    limit: req.body.limit === undefined ? 20 : Number(req.body.limit),
+    minMatch: Number(req.body.minMatch ?? 0),
+    only: req.body.only,
+    exclude: req.body.exclude,
   });
-  const picked = limit > 0 ? eligible.slice(0, limit) : eligible;
-
-  return res.json({
-    feed: feed.length,
-    eligible: eligible.length,
-    jobs: picked.map(({ job, match }) => ({
-      id: job.id, title: job.title, company: job.company,
-      match: match.score, alreadyPrepared: !!job.app_status,
-    })),
-  });
+  return res.json(plan);
 }));
 
 /** Prepare one application (no per-hour cap — the caller is the trusted batch script). */
