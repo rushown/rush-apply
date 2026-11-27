@@ -1,17 +1,14 @@
 <div align="center">
 
 <img src="https://img.shields.io/badge/status-active-brightgreen?style=for-the-badge" />
-<img src="https://img.shields.io/badge/AI-powered-blueviolet?style=for-the-badge" />
+<img src="https://img.shields.io/badge/AI-local%20LLM%20%2B%20cloud-blueviolet?style=for-the-badge" />
 <img src="https://img.shields.io/badge/built%20with-typescript-blue?style=for-the-badge" />
-<img src="https://img.shields.io/badge/automation-playwright-orange?style=for-the-badge" />
 
 # 🤖 RushApply
 
-### The job hunt is broken. We fixed it.
+### The job hunt is broken. We fixed the boring part.
 
-**RushApply** scrapes hundreds of remote job boards every 5 hours, uses AI to match you to the best roles, and automatically fills out application forms — while you sleep.
-
-[Live Demo](#) · [Report Bug](issues) · [Request Feature](issues)
+**RushApply** pulls fresh remote jobs from two dozen boards, scores each one against your CV, and prepares a tailored CV and cover letter for every job worth applying to — on a local AI that runs on your own machine. You review, apply, and track everything from one dashboard.
 
 </div>
 
@@ -19,7 +16,7 @@
 
 ## 😤 The Problem
 
-You spend 4 hours a day copy-pasting your name, email, and work history into identical forms across 50 different job sites. You miss good postings because they're buried on boards you've never heard of. You forget to follow up. You apply to the same job twice.
+You spend hours a day rewriting the same CV and cover letter for slightly different job ads. Good postings are buried on boards you've never heard of. You lose track of where you applied.
 
 **That's not a job search. That's data entry.**
 
@@ -27,39 +24,128 @@ You spend 4 hours a day copy-pasting your name, email, and work history into ide
 
 ## ✨ What RushApply Does
 
-RushApply is a full-stack platform that turns your job search into a background process.
+- **Finds jobs.** Every 5 hours the scraper pulls listings from about two dozen sources (WeWorkRemotely, Remotive, RemoteOK, Himalayas, Jobicy, Arbeitnow, Working Nomads, LinkedIn and more), keeps the last 72 hours, and removes duplicates across boards.
+- **Matches them to you.** Each job is scored against the skills on your CV, so you see a match percentage and which skills are missing.
+- **Tailors every application.** For each job, an LLM rewrites your CV summary and bullets towards the role and writes a cover letter — using only what's actually on your CV.
+- **Runs on autopilot.** Pick roles (e.g. *tech & internships*), how many, and a minimum match; RushApply prepares all of them in the background and shows progress live.
+- **Tracks everything.** Draft → applied → interviewing → offer, with notes and dates.
 
-**It scrapes.** Every 5 hours, the engine pulls fresh listings from 40+ job boards — WeWorkRemotely, Remotive, Himalayas, Jobicy, Greenhouse ATS boards (Shopify, Notion, Figma, HashiCorp), Ashby boards (Linear, Vercel, Supabase), Lever boards (Zapier, Webflow, Buffer), and more. Only jobs posted in the last 24 hours make it in. No stale listings.
-
-**It understands.** Every job gets tagged with category (engineering, design, marketing, ops), seniority level (intern → senior → manager), tech stack, salary range, and an AI-generated `applyPayload` — a structured blob with everything an agent needs to fill out a form without re-reading the description.
-
-**It applies.** The AI agent opens each job's application URL in a real Chromium browser, detects the form fields, calls an LLM to generate context-aware answers, and fills them in — name, email, work history, custom questions, cover letter. All of it.
-
-**It tracks.** Every application is logged with status, timestamp, and notes. Your dashboard shows what's been applied to, what's pending, and what needs your attention.
+**Nothing is ever sent to an employer automatically.** Every application lands as a draft: you read it, apply on the employer's site, then mark it submitted.
 
 ---
 
-## 🧠 The AI Stack
+## 🚀 Getting Started
 
-The agent isn't just pasting your resume into boxes. It reads the job description, understands what the company is looking for, and writes answers that are specific to that role.
+Requirements: Node.js 20+, and for the local LLM a 64-bit Linux machine with ~4 GB free RAM.
 
-- **Pollinations AI** — primary inference, free, no API key needed
-- **Groq (Llama 3)** — fallback, blazing fast, free tier available
-- Both fail gracefully — if AI is down, the agent skips that field rather than crashing
+```bash
+git clone https://github.com/rushown/rush-apply
+cd rush-apply
+npm install
+npm run dev                 # API on :8080, web app on http://localhost:3000
+```
 
-Cover letters are generated fresh for every application. Custom questions ("What's your biggest weakness?", "Why do you want to work here?") get real answers, not generic filler.
+Sign up, fill in your CV (**My CV**), and browse jobs. Configuration is through environment variables — see [`.env.example`](.env.example) for every option (Docker Compose reads it as `.env`).
+
+### Set up the local LLM (once)
+
+```bash
+./local-llm/setup.sh        # downloads llama.cpp (checksum-verified) + Qwen2.5-3B (~2.1 GB), creates an API key
+```
+
+That's all — the dashboard's **Autopilot** panel and the `rushapply` command start it automatically when they need it.
 
 ---
 
-## 🖥️ The Dashboard
+## 🛩️ Autopilot
 
-A clean React frontend gives you full visibility and control.
+### From the web dashboard
 
-- Browse all scraped jobs with filters by category, seniority, salary, remote status
-- See your application history with status tracking
-- Trigger manual apply runs
-- Review AI-filled forms before they go out (auto-submit is off by default — you stay in control)
-- Real-time stats: jobs scraped today, applications sent this week, response rate
+Open **Dashboard → Autopilot**, choose:
+
+| Option | What it does |
+|---|---|
+| **Roles** | *Tech & internships* (developers, engineers, web, data, QA, DevOps, security, interns… — excludes sales, director, marketing and similar titles), *All jobs*, or your own title keywords |
+| **How many** | 10, 20, 50, or every eligible job (capped per run, `AUTOPILOT_MAX_JOBS`, default 200) |
+| **Skill match** | Only jobs whose requirements overlap your CV by at least this much |
+| **Fetch fresh jobs first** | Run the scraper before choosing jobs |
+| **Replace my unsent drafts** | Delete *your* old drafts first (submitted applications are always kept) |
+
+Press **Start autopilot**. The panel shows the current step, a progress bar with time remaining, the job being worked on, and results as they finish; new drafts appear in your list straight away. **Stop after this job** cancels cleanly.
+
+Production behaviour:
+- One run at a time per server (the local model uses all CPU cores); other users see that it's busy.
+- A run only ever touches the drafts of the user who started it.
+- If the server restarts mid-run, the run is marked *interrupted*; every finished draft is kept.
+- Disabled on serverless hosting (Vercel), where a long-running job can't live.
+
+### From the terminal
+
+```bash
+./scripts/autoapply.sh --email you@example.com --only tech --limit all --min-match 0 --exit
+```
+
+`autoapply.sh` (symlink it as `rushapply` if you like) starts the local LLM and RushApply, resets the shared job pool (removes unsent drafts and jobs nobody applied to, then scrapes fresh ones — the old pool is restored if the scrape comes back nearly empty), and prepares drafts for the chosen account.
+
+| Flag | Default | |
+|---|---|---|
+| `--email` | — | RushApply account to prepare for (or `RUSHAPPLY_EMAIL`) |
+| `--limit N\|all` | 20 | How many jobs |
+| `--min-match %` | 30 | Minimum skill match (0 = everything) |
+| `--only tech\|kw,kw` | — | Role filter: the tech preset or title keywords / levels (`intern`) |
+| `--exclude kw,kw` | — | Drop titles with these words |
+| `--exit` | keep running | Stop the servers when done (otherwise they stay up for review) |
+
+Defaults can live in `.autoapply.env`. Use the CLI for scheduled or headless runs; it resets jobs for **all** users, so on a shared server prefer the dashboard.
+
+---
+
+## 🧠 How the Local LLM Works
+
+RushApply talks to its AI through the **Claude (Anthropic Messages) API**. The local LLM is a small open model wrapped so that it speaks exactly that API — so the same code works with real Claude or with a model on your own CPU, and no CV data leaves the machine.
+
+```mermaid
+flowchart LR
+  UI["Dashboard<br/>Autopilot panel"] -->|start / poll| API["RushApply API<br/>services/autopilot.ts"]
+  API -->|"POST /v1/messages<br/>x-api-key"| GW["gateway.py :8090<br/>Claude-compatible API"]
+  GW -->|"POST /v1/chat/completions"| LS["llama-server :8091<br/>llama.cpp, CPU"]
+  LS --- M[("Qwen2.5-3B-Instruct<br/>GGUF, 4-bit")]
+```
+
+**The pieces** (all in [`local-llm/`](local-llm)):
+
+| Part | Role |
+|---|---|
+| `setup.sh` | Downloads a pinned llama.cpp release (SHA-256 verified) and the model, and creates a random API key in `.api-key` |
+| `llama-server` | llama.cpp's inference server. Loads the 4-bit quantised model into RAM and generates text on the CPU, listening only on `127.0.0.1:8091` |
+| `gateway.py` | Python (standard library only). Exposes `POST /v1/messages`, `GET /v1/models`, `GET /health` on `127.0.0.1:8090`, checks the `x-api-key`, translates Claude-format requests (system prompt, content blocks, `max_tokens`, `stop_sequences`, streaming) to llama.cpp and the answers back |
+| `start.sh` | Starts both, waits for the model to load, stops both on exit |
+
+**Who starts it:** the API server's `services/localLLM.ts` checks `/health`; if nothing answers, it runs `local-llm/start.sh` in its own process group, waits for the model (up to 4 minutes on first load), and stops it again on shutdown. If you already started it yourself, it's reused.
+
+**What it does for each application** (`backend/src/services/ai.ts`) — two calls:
+
+1. **Tailor the CV.** The model gets your CV and the job description and returns JSON: a targeted summary, your skills ordered by relevance, and rephrased bullets. RushApply then *checks* it: skills not on your CV are dropped, and a rewritten bullet or summary is rejected (your original kept) if it names a technology you don't list or borrows the job ad's duties instead of your experience. Small models do this a lot; the check stops it reaching your CV.
+2. **Write the cover letter.** The model writes only the body. RushApply strips anything it adds around it (headers, dates, "Sincerely", placeholders like `[Your Name]`) and adds the greeting and your name itself.
+
+If the model's output is unusable, that part falls back to a clean template and the run reports it ("used a template") — an application is never left half-made.
+
+**Isolation:** the autopilot runs each batch inside `withAIOverride()` (Node `AsyncLocalStorage`), so only that batch uses the local model with no cloud fallback; every other request on the server keeps the normal provider chain below.
+
+**Speed and models:** on an 8-core laptop CPU, Qwen2.5-3B takes about 1–2 minutes per application (CV + letter). Qwen2.5-1.5B is roughly twice as fast but noticeably more prone to copying the job ad. Use any GGUF instruct model with `LLM_MODEL_FILE=models/<file>.gguf`; a GPU build of llama.cpp makes it much faster. Small models still make mistakes — always read a draft before sending it.
+
+**Calling it yourself** — it's a drop-in for any Anthropic SDK:
+
+```bash
+curl http://127.0.0.1:8090/v1/messages \
+  -H "x-api-key: $(cat local-llm/.api-key)" -H "anthropic-version: 2023-06-01" \
+  -H "content-type: application/json" \
+  -d '{"model":"qwen2.5-3b-instruct","max_tokens":200,"messages":[{"role":"user","content":"Hello"}]}'
+```
+
+### AI for the rest of the app
+
+Interactive features (preparing one application from a job card, CV help) use a provider chain, tried in order: **Anthropic-compatible** (real Claude, or the local LLM via `ANTHROPIC_BASE_URL`) → **Pollinations** (free, no key) → **Groq** (if `GROQ_API_KEY`) → deterministic template. `AI_PROVIDERS=anthropic` keeps everything on one provider with no cloud fallback.
 
 ---
 
@@ -67,98 +153,87 @@ A clean React frontend gives you full visibility and control.
 
 | Layer | Tech | What it does |
 |---|---|---|
-| Frontend | React 18, TypeScript, Vite, TailwindCSS | Dashboard and job browser |
-| Backend | Node.js, Express, TypeScript, SQLite | API, job storage, scraper orchestration |
-| Scraper | TypeScript, RSS + JSON APIs | Pulls from 40+ job boards every 5 hours |
-| AI Agent | Python, Playwright, Pollinations, Groq | Browser automation + form filling |
-| Database | SQLite / Turso | Stores jobs, applications, user profiles |
+| Frontend | React 18, TypeScript, Vite, Tailwind | Job feed, CV builder, dashboard, autopilot panel, print-ready CVs |
+| Backend | Node.js, Express, TypeScript | Auth (httpOnly JWT cookie), jobs, applications, autopilot, scraper cron |
+| Database | SQLite (local/Docker) or Postgres (Supabase) | Users, jobs, applications, autopilot runs |
+| Local AI | llama.cpp + Qwen2.5, Python gateway | Claude-compatible API on your own CPU |
+| Browser agent (optional) | Python, Playwright (`ai-agent/`) | Fills application forms for review — never clicks submit |
+
+```
+backend/src/routes/     auth, jobs, applications, user, autopilot (web), internal (CLI)
+backend/src/services/   ai.ts · autopilot.ts · planner.ts · localLLM.ts · scraper.ts · profile.ts
+frontend/src/           pages/, components/features/AutopilotPanel.tsx, store/, utils/api.ts
+local-llm/              setup.sh · start.sh · gateway.py
+scripts/autoapply.sh    terminal autopilot
+```
 
 ---
 
-## 🆓 Runs Completely Free
+## 🚢 Production Deployment
 
-No credit card required. The entire stack runs on free tiers.
-
-| Service | What it hosts | Cost |
-|---|---|---|
-| Vercel | React frontend | Free forever |
-| Render / Railway | Node.js backend | Free tier |
-| Turso | SQLite database | Free, 9GB |
-| GitHub Actions | Scraper cron every 5h | Free, 2000 min/month |
-| Pollinations | AI inference | Free, no key needed |
-| Groq | AI fallback | Free tier |
-
----
-
-## 🚀 Getting Started
-
-```bash
-git clone https://github.com/rushown/rushapply
-cd rushapply
-npm install
-cp backend/.env.example backend/.env
-cp ai-agent/.env.example ai-agent/.env
-npm run dev
-```
-
-Fill in your profile once. Let it run. Check your dashboard.
-
-### One-command autopilot with a local LLM
-
-```bash
-../local-llm/setup.sh                       # once: llama.cpp + Qwen2.5-3B (~2.1 GB)
-rushapply --email you@example.com           # or: ./scripts/autoapply.sh
-```
-
-`rushapply` starts the local LLM (a Claude-compatible API on `:8090`), then RushApply (`:3000`) wired to it, with no cloud AI fallback. It resets the job pool, scrapes fresh listings, and prepares a tailored CV and cover letter for the newest jobs that match your CV. Each one lands on your dashboard as a draft. Nothing is sent to employers: review each draft, submit it on the employer's site, then mark it submitted. Options: `--limit N|all` (default 20), `--min-match %` (default 30), `--only tech|keyword,…` / `--exclude keyword,…` (role filter), `--exit` (stop the servers when done). Defaults can go in `.autoapply.env`.
-
-### Autopilot from the web dashboard
-
-With the backend running (`npm run dev`, or Docker), signed-in users get an **Autopilot** panel on the dashboard. They choose roles (tech & internships, all jobs, or custom title keywords), how many, and a minimum skill match, then press **Start autopilot**. The server starts the local LLM if needed (`../local-llm`, set up once with `setup.sh`), optionally fetches fresh listings and replaces that user's unsent drafts, then prepares each application with the local model only. The panel shows live progress and has a stop button; drafts appear in the list as they're made.
-
-- One run at a time per server (the local model is CPU-bound); other users see it's busy.
-- Runs are per user: only that user's unsent drafts are ever replaced. The global job-pool reset stays CLI-only.
-- A run cut short by a restart is shown as interrupted; nothing is left half-written.
-- Not available on serverless deployments (Vercel). In Docker, run the LLM on the host and set `LOCAL_LLM_URL` / `LOCAL_LLM_API_KEY` (see `.env.example`).
-
-The CLI (`rushapply`) still works for headless or scheduled runs and accepts `--only tech` for the same role preset.
-
-### Production deployment (Docker)
+### Docker (recommended — autopilot included)
 
 ```bash
 cp .env.example .env            # set JWT_SECRET (openssl rand -hex 48) and ALLOWED_ORIGINS
 docker compose up -d --build    # nginx (SPA + /api proxy) → Express API → SQLite volume
 ```
 
+For the autopilot, run the local LLM on the host and let the container reach it:
+
+```bash
+LLM_GATEWAY_HOST=0.0.0.0 ./local-llm/start.sh       # firewall port 8090 from the internet
+# .env
+LOCAL_LLM_URL=http://host.docker.internal:8090
+LOCAL_LLM_API_KEY=<contents of local-llm/.api-key>
+```
+
 - Put a TLS-terminating proxy (Caddy, Traefik, Cloudflare) in front of port 80 — cookies are `Secure` in production.
 - The backend refuses to start in production without a strong `JWT_SECRET`.
 - Data lives in the `rushapply-data` volume; back it up (`/app/data/jobs.db`).
-- Images build from the repo root so the root `package-lock.json` pins every dependency.
+
+### Vercel
+
+`vercel.json` deploys the frontend and the API as a serverless function. The scraper cron and the autopilot need a long-running server, so they're off there; the dashboard says so.
+
+### Key settings
+
+| Variable | Default | |
+|---|---|---|
+| `JWT_SECRET` | dev default | **Required in production** (32+ random chars) |
+| `ALLOWED_ORIGINS` | `http://localhost:3000` | Comma-separated origins allowed to call the API |
+| `DATABASE_URL` | `./data/jobs.db` | SQLite path or `postgres://…` |
+| `DISABLE_SCRAPER` | — | `true` turns off the 5-hourly scrape |
+| `LOCAL_LLM_DIR` / `LOCAL_LLM_URL` / `LOCAL_LLM_API_KEY` | `local-llm/`, `http://127.0.0.1:8090`, from `.api-key` | Where the autopilot finds the local LLM |
+| `AUTOPILOT_ENABLED` | `true` | `false` hides the autopilot |
+| `AUTOPILOT_MAX_JOBS` | 200 | Cap per run |
+| `ANTHROPIC_API_KEY` / `ANTHROPIC_BASE_URL` / `AI_PROVIDERS` | — | AI for interactive features |
 
 ---
 
 ## 🔒 Safety First
 
-Auto-submit is **disabled by default**. The agent fills forms but does not click submit — you review everything before it goes out. This prevents accidental applications, wrong jobs, and embarrassing mistakes.
-
-When you're confident in the setup, you can enable auto-submit per job category or seniority level from the dashboard.
+- **No auto-submit, anywhere.** The autopilot prepares drafts; the browser agent fills forms but never clicks submit. You decide what goes out.
+- **No invented experience.** AI rewrites are checked against your CV, and anything it can't back up is replaced by your own words.
+- **Your data stays local** when you use the local LLM: CVs and job descriptions never leave the server.
+- Cookie-based auth with CSRF-safe origin checks, rate limits on the API and on sign-in, per-user data isolation.
 
 ---
 
 ## 🗺️ Roadmap
 
-- [ ] Resume tailoring per job (rewrite bullet points to match JD keywords)
-- [ ] Email follow-up automation
-- [ ] Interview scheduling integration
+- [x] Resume tailoring per job
+- [x] Multi-user support
+- [x] Local LLM autopilot (web + CLI)
+- [ ] Faster review: one-click open job / copy letter / download CV / mark submitted
+- [ ] Email follow-up reminders
 - [ ] Chrome extension for one-click apply on any job site
-- [ ] Multi-user support
-- [ ] Response rate analytics and A/B testing cover letters
+- [ ] Response-rate analytics per cover-letter style
 
 ---
 
 ## 🤝 Contributing
 
-PRs welcome. If a job board you care about isn't in the scraper, adding it is usually 15 lines of TypeScript — open an issue or just send the PR.
+PRs welcome. If a job board you care about isn't in the scraper, adding it is usually 15 lines of TypeScript in `backend/src/services/scraper.ts` — open an issue or just send the PR.
 
 ---
 

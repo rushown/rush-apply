@@ -17,10 +17,14 @@ jobs:
       - run: npm ci
       - name: Typecheck backend
         run: npm run typecheck --workspace=backend
+      - name: Typecheck frontend
+        run: npx tsc --noEmit -p frontend
+      - name: Shell syntax
+        run: bash -n scripts/autoapply.sh local-llm/setup.sh local-llm/start.sh
       - name: Build backend + frontend
         run: npm run build
       - name: Python syntax check
-        run: python3 -m py_compile ai-agent/*.py rush-apply-agent/agent/*.py rush-apply-agent/main.py
+        run: python3 -m py_compile ai-agent/*.py rush-apply-agent/agent/*.py rush-apply-agent/main.py local-llm/gateway.py
 
   docker:
     runs-on: ubuntu-latest

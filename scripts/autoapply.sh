@@ -2,7 +2,7 @@
 # ─────────────────────────────────────────────────────────────────────────────
 #  rushapply — one command to run the whole pipeline on this machine:
 #
-#    1. starts the local LLM  (../local-llm, Claude-compatible API on :8090)
+#    1. starts the local LLM  (local-llm/, Claude-compatible API on :8090)
 #    2. starts RushApply      (API :8080, web UI :3000) wired to that LLM only
 #    3. resets the job pool   (unsent drafts + old jobs removed, fresh scrape)
 #    4. prepares a tailored CV + cover letter for the newest jobs that match
@@ -20,7 +20,12 @@
 set -euo pipefail
 
 APP_DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
-LLM_DIR="${LLM_DIR:-$(cd "$APP_DIR/.." && pwd)/local-llm}"
+# local-llm ships in this repo; fall back to a sibling ../local-llm install
+if [ -z "${LLM_DIR:-}" ]; then
+  LLM_DIR="$APP_DIR/local-llm"
+  [ ! -x "$LLM_DIR/bin/llama-server" ] && [ -x "$APP_DIR/../local-llm/bin/llama-server" ] \
+    && LLM_DIR="$(cd "$APP_DIR/../local-llm" && pwd)"
+fi
 RUN_DIR="$APP_DIR/.autoapply"
 LOG_DIR="$RUN_DIR/logs"
 
