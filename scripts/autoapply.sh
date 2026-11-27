@@ -12,7 +12,9 @@
 #  employer's site, then click "I submitted it". Jobs stay as they are until
 #  the next run (the 5-hourly scraper is off in this mode).
 #
-#  Usage:  rushapply --email you@example.com [--limit 20|all] [--min-match 30] [--exit]
+#  Usage:  rushapply --email you@example.com [--limit 20|all] [--min-match 30] [--only tech|kw,kw] [--exit]
+#          --only  keep jobs whose title has a keyword (or level, e.g. intern); 'tech' = preset
+#          --exclude  drop jobs whose title has a keyword (tech preset drops sales, director, …)
 #  Defaults can live in rush-apply/.autoapply.env (RUSHAPPLY_EMAIL=…, LIMIT=…, MIN_MATCH=…)
 # ─────────────────────────────────────────────────────────────────────────────
 set -euo pipefail
@@ -28,17 +30,23 @@ LOG_DIR="$RUN_DIR/logs"
 EMAIL="${RUSHAPPLY_EMAIL:-}"
 LIMIT="${LIMIT:-20}"
 MIN_MATCH="${MIN_MATCH:-30}"
+ONLY="${ONLY:-}"
+EXCLUDE="${EXCLUDE:-}"
+TECH_EXCLUDE="partnership,media,mechanical,plumbing,civil,fire protection,sales,account,accounts,director,vp,vice president,head of,chief,counsel,counselor,nurse,marketing,recruiter,recruiting,partnerships,partner,community,customer success,legal,finance,accounting,hr,sdr,bdr,business development,solutions consultant"
+TECH_ROLES="intern,internship,trainee,graduate,new grad,junior,developer,engineer,engineering,software,web,frontend,front-end,front end,backend,back-end,back end,full stack,full-stack,fullstack,devops,sre,programmer,coder,data,machine learning,ml,ai,cloud,qa,test,tester,security,it,sysadmin,systems,platform,infrastructure,mobile,ios,android,react,node,javascript,typescript,python,java,golang,php,ruby,ux,ui,technical,tech,entwickler,softwareentwicklung"
 KEEP_RUNNING=1
 LLM_PORT="${LLM_GATEWAY_PORT:-8090}"
 API_PORT=8080
 WEB_PORT=3000
 
-usage() { sed -n '2,17p' "$0" | sed -E 's/^# ?//'; exit "${1:-0}"; }
+usage() { sed -n '2,19p' "$0" | sed -E 's/^# ?//'; exit "${1:-0}"; }
 while [ $# -gt 0 ]; do
   case "$1" in
     --email)     EMAIL="$2"; shift 2 ;;
     --limit)     LIMIT="$2"; shift 2 ;;
     --min-match) MIN_MATCH="$2"; shift 2 ;;
+    --only)      ONLY="$2"; shift 2 ;;
+    --exclude)   EXCLUDE="$2"; shift 2 ;;
     --exit)      KEEP_RUNNING=0; shift ;;
     -h|--help)   usage 0 ;;
     *) echo "Unknown option: $1"; usage 1 ;;
@@ -124,12 +132,14 @@ else
 fi
 
 # ── 4. Pick jobs and prepare applications ────────────────────────────────────
-say "Choosing jobs for $EMAIL ${c_dim}(newest first, match ≥ ${MIN_MATCH}%, limit ${LIMIT/#0/all})${c_off}"
-split "$(api POST /auto-apply/plan "$(jq -nc --arg e "$EMAIL" --argjson l "$LIMIT" --argjson m "$MIN_MATCH" \
-  '{email:$e, limit:$l, minMatch:$m}')")"
+say "Choosing jobs for $EMAIL ${c_dim}(newest first, match ≥ ${MIN_MATCH}%, limit ${LIMIT/#0/all}${ONLY:+, roles: ${ONLY:0:40}})${c_off}"
+if [ "$ONLY" = tech ]; then ONLY="$TECH_ROLES"; EXCLUDE="${EXCLUDE:-$TECH_EXCLUDE}"; fi
+split "$(api POST /auto-apply/plan "$(jq -nc --arg e "$EMAIL" --argjson l "$LIMIT" --argjson m "$MIN_MATCH" --arg o "$ONLY" --arg x "$EXCLUDE" \
+  '{email:$e, limit:$l, minMatch:$m, only:($o | split(",") | map(gsub("^\\s+|\\s+$"; "")) | map(select(length > 0))),
+  exclude:($x | split(",") | map(gsub("^\\s+|\\s+$"; "")) | map(select(length > 0)))}')")"
 [ "$CODE" = 200 ] || die "$(jq -r '.error // empty' <<<"$BODY" 2>/dev/null || echo "$BODY")"
 TOTAL="$(jq '.jobs | length' <<<"$BODY")"
-ok "$(jq -r '"\(.feed) jobs in feed, \(.eligible) match ≥ '"$MIN_MATCH"'%"' <<<"$BODY") → preparing $TOTAL"
+ok "$(jq -r '"\(.feed) jobs in feed, \(.eligible) eligible (match ≥ '"$MIN_MATCH"'%'"${ONLY:+, role filter}"')"' <<<"$BODY") → preparing $TOTAL"
 [ "$TOTAL" -gt 0 ] || echo "  ${c_dim}Nothing to do — lower --min-match or add skills to your CV${c_off}"
 
 START=$SECONDS; DONE=0; FAILED=0; i=0

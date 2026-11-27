@@ -86,6 +86,10 @@ router.post('/auto-apply/plan', [
   body('email').isEmail().withMessage('email required').bail().normalizeEmail(),
   body('limit').optional().isInt({ min: 0, max: FEED_CAP }),
   body('minMatch').optional().isInt({ min: 0, max: 100 }),
+  body('only').optional().isArray({ max: 100 }),
+  body('only.*').isString().isLength({ min: 1, max: 60 }),
+  body('exclude').optional().isArray({ max: 100 }),
+  body('exclude.*').isString().isLength({ min: 1, max: 60 }),
 ], asyncHandler(async (req: Request, res: Response) => {
   if (invalid(req, res)) return;
   const user = await userByEmail(req.body.email);
@@ -99,7 +103,7 @@ router.post('/auto-apply/plan', [
   const marks = OPEN_STATUSES.map(() => '?').join(', ');
 
   const feed = await dbAll(
-    `SELECT j.id, j.title, j.company, j.description, j.tags,
+    `SELECT j.id, j.title, j.company, j.description, j.tags, j.experience_level,
             (SELECT a.status FROM applications a WHERE a.job_id = j.id AND a.user_id = ?) AS app_status
      FROM jobs j
      WHERE j.id NOT IN (SELECT job_id FROM applications WHERE user_id = ? AND status NOT IN (${marks}))
@@ -112,7 +116,19 @@ router.post('/auto-apply/plan', [
   // The same posting often appears on several boards — prepare it once
   const seen = new Set<string>();
   const key = (j: any) => `${j.title}|${j.company}`.toLowerCase().replace(/[^a-z0-9|]+/g, ' ').trim();
+  // Optional role filter: a job qualifies when its title contains one of the keywords,
+  // or a keyword names its experience level (e.g. "intern")
+  const only: string[] = (req.body.only || []).map((k: string) => k.toLowerCase().trim()).filter(Boolean);
+  const words = (list: string[]) => list.length
+    ? new RegExp(`(^|[^a-z0-9])(${list.map(k => k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})($|[^a-z0-9])`, 'i')
+    : null;
+  const excludeRe = words((req.body.exclude || []).map((k: string) => k.toLowerCase().trim()).filter(Boolean));
+  const onlyRe = words(only);
+  const roleOk = (j: any) => !(excludeRe && excludeRe.test(j.title || ''))
+    && (!onlyRe || onlyRe.test(j.title || '') || only.includes(String(j.experience_level || '').toLowerCase()));
+
   const eligible = scored.filter(s => {
+    if (!roleOk(s.job)) return false;
     // minMatch 0 = every job, including ones with no recognisable skills to score
     if (minMatch > 0 && (s.match.score === null || s.match.score < minMatch)) return false;
     const k = key(s.job);
