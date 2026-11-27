@@ -45,6 +45,21 @@ CREATE TABLE IF NOT EXISTS applications (
   UNIQUE(user_id, job_id)
 );
 
+-- Files a user uploaded (their own CV / cover letter). The file is kept on the server's
+-- disk (data/uploads/<user>/); its extracted text is stored here for the AI to use.
+CREATE TABLE IF NOT EXISTS user_documents (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id),
+  kind TEXT NOT NULL,              -- cv | cover_letter
+  filename TEXT NOT NULL,
+  mime TEXT NOT NULL,
+  size INTEGER NOT NULL,
+  stored_name TEXT NOT NULL,
+  text TEXT NOT NULL DEFAULT '',
+  uploaded_at TEXT NOT NULL,
+  UNIQUE(user_id, kind)
+);
+
 -- Web autopilot runs: one row per batch, progress updated as it goes
 CREATE TABLE IF NOT EXISTS autopilot_runs (
   id TEXT PRIMARY KEY,

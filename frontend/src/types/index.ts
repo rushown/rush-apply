@@ -131,6 +131,15 @@ export interface AutopilotStatus {
   llm: { installed: boolean; running: boolean; model: string | null; url: string; managed: boolean } | null;
   maxJobs: number;
   run: AutopilotRun | null;
+  documents: { kind: DocumentKind; filename: string }[];
   busy: boolean;
   history: AutopilotRun[];
+}
+
+// ─── Uploaded documents ───────────────────────────────────────────────────────
+
+export type DocumentKind = 'cv' | 'cover_letter';
+
+export interface UserDocument {
+  kind: DocumentKind; filename: string; mime: string; size: number; uploadedAt: string; textLength: number;
 }

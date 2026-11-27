@@ -12,6 +12,7 @@ import userRoutes from './routes/user';
 import applicationRoutes from './routes/applications';
 import internalRoutes from './routes/internal';
 import autopilotRoutes from './routes/autopilot';
+import documentRoutes from './routes/documents';
 import { markInterruptedRuns } from './services/autopilot';
 import * as localLLM from './services/localLLM';
 
@@ -85,6 +86,7 @@ app.use('/api/auth/login', authLimiter);
 app.use('/api/auth/register', authLimiter);
 app.use('/api/auth', authRoutes);
 app.use('/api/jobs', jobRoutes);
+app.use('/api/user/documents', documentRoutes);
 app.use('/api/user', userRoutes);
 app.use('/api/applications', applicationRoutes);
 app.use('/api/internal', internalRoutes);

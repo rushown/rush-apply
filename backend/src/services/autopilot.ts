@@ -18,6 +18,7 @@ import { rowToProfile, profileGaps } from './profile';
 import { runScrape } from './scraper';
 import { planJobs, OPEN_STATUSES, FEED_CAP } from './planner';
 import * as localLLM from './localLLM';
+import { listDocuments } from './documents';
 import { prepareApplication, ApplyError } from '../routes/applications';
 
 export const MAX_JOBS = Math.min(Number(process.env.AUTOPILOT_MAX_JOBS) || 200, FEED_CAP);
@@ -70,6 +71,7 @@ export async function getStatus(userId: string) {
     llm,
     maxJobs: MAX_JOBS,
     run: await latestRun(userId),
+    documents: (await listDocuments(userId)).map(d => ({ kind: d.kind, filename: d.filename })),
     busy: !!active && active.userId !== userId,   // someone else's run holds the LLM
   };
 }

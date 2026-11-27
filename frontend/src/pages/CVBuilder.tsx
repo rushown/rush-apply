@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import { useAuthStore } from '../store';
 import type { CV, Education, Experience, Project } from '../types';
 import CVDocument, { cvFromUser } from '../components/cv/CVDocument';
+import DocumentsPanel from '../components/features/DocumentsPanel';
 
 const emptyExp: Experience = { company: '', role: '', location: '', start: '', end: '', bullets: [] };
 const emptyEdu: Education = { school: '', degree: '', field: '', year: '' };
@@ -28,6 +29,7 @@ export default function CVBuilder() {
   const [saving, setSaving] = useState(false);
   const [status, setStatus] = useState<{ kind: 'ok' | 'err'; msg: string } | null>(null);
   const [importOpen, setImportOpen] = useState(false);
+  const [importText, setImportText] = useState({ text: '', n: 0 });
   const baseline = useRef(JSON.stringify(clean(cvFromUser(user || {}))));
 
   const cleaned = useMemo(() => clean(draft), [draft]);
@@ -130,7 +132,10 @@ export default function CVBuilder() {
         </p>
       </div>
 
-      {importOpen && <ImportPanel onImport={(patch) => { setDraft(d => ({ ...d, ...patch })); setImportOpen(false); }} draft={draft} />}
+      <DocumentsPanel onUseCvText={(text) => { setImportText(t => ({ text, n: t.n + 1 })); setImportOpen(true); }} />
+
+      {importOpen && <ImportPanel key={importText.n} initialText={importText.text} draft={draft}
+        onImport={(patch) => { setDraft(d => ({ ...d, ...patch })); setImportOpen(false); }} />}
 
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-6 items-start">
         {/* ── Editor ── */}
@@ -234,8 +239,10 @@ export default function CVBuilder() {
 
 // ─── Import from pasted text (parsed off-thread) ──────────────────────────────
 
-function ImportPanel({ onImport, draft }: { onImport: (patch: Partial<CV>) => void; draft: CV }) {
-  const [text, setText] = useState('');
+function ImportPanel({ onImport, draft, initialText = '' }: {
+  onImport: (patch: Partial<CV>) => void; draft: CV; initialText?: string;
+}) {
+  const [text, setText] = useState(initialText);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
 
@@ -263,7 +270,10 @@ function ImportPanel({ onImport, draft }: { onImport: (patch: Partial<CV>) => vo
   return (
     <div className="glass rounded-xl p-5 mb-6">
       <p className="text-sm text-zinc-300 mb-1">Import from an existing CV</p>
-      <p className="text-xs text-zinc-500 mb-3">Paste the text of your current CV. We'll pull out skills, phone and summary — review before saving.</p>
+      <p className="text-xs text-zinc-500 mb-3">
+        {initialText ? 'This is the text of your uploaded CV.' : 'Paste the text of your current CV.'}
+        {' '}We'll pull out skills, phone and summary — review before saving.
+      </p>
       <textarea className="input min-h-[140px] font-mono text-xs" value={text} onChange={e => setText(e.target.value)} maxLength={30000} />
       <div className="flex items-center gap-3 mt-3">
         <button className="btn-primary text-sm" disabled={busy || text.trim().length < 20} onClick={run}>

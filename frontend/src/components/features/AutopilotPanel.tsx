@@ -102,6 +102,15 @@ export default function AutopilotPanel({ onProgress }: { onProgress: () => void 
         <div className="text-[11px] font-mono">{llmChip}</div>
       </div>
 
+      {status.available && (
+        <p className="text-[11px] text-zinc-500 -mt-2 mb-4">
+          {status.documents.length
+            ? <>Using your uploaded {status.documents.map(d => (d.kind === 'cv' ? 'CV' : 'cover letter')).join(' and ')}.{' '}</>
+            : <>Tip: upload the CV and cover letter you already use so the AI writes in your words.{' '}</>}
+          <Link to="/resume" className="text-accent hover:underline">{status.documents.length ? 'Manage' : 'Upload'}</Link>
+        </p>
+      )}
+
       {!status.available ? (
         <p className="text-sm text-amber-200">{status.reason}</p>
       ) : running && run ? (

@@ -20,12 +20,7 @@
 set -euo pipefail
 
 APP_DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
-# local-llm ships in this repo; fall back to a sibling ../local-llm install
-if [ -z "${LLM_DIR:-}" ]; then
-  LLM_DIR="$APP_DIR/local-llm"
-  [ ! -x "$LLM_DIR/bin/llama-server" ] && [ -x "$APP_DIR/../local-llm/bin/llama-server" ] \
-    && LLM_DIR="$(cd "$APP_DIR/../local-llm" && pwd)"
-fi
+LLM_DIR="${LLM_DIR:-$APP_DIR/local-llm}"
 RUN_DIR="$APP_DIR/.autoapply"
 LOG_DIR="$RUN_DIR/logs"
 

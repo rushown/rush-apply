@@ -1,5 +1,6 @@
 import type {
   ApplicationPackage, Application, CV, JobsResponse, User, ApplicationStatus, AutopilotStatus, AutopilotOptions,
+  DocumentKind, UserDocument,
 } from '../types';
 
 const BASE = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '');
@@ -80,6 +81,18 @@ export const api = {
     apiFetch<ApplicationPackage>(`/api/applications/${encodeURIComponent(id)}`, json('PATCH', data)),
   deleteApplication: (id: string) =>
     apiFetch<{ ok: true }>(`/api/applications/${encodeURIComponent(id)}`, json('DELETE')),
+
+  /** Your own CV / cover letter — stored on the server, used by the AI when tailoring */
+  listDocuments: () => apiFetch<UserDocument[]>('/api/user/documents'),
+  uploadDocument: (kind: DocumentKind, file: File) =>
+    apiFetch<UserDocument & { text: string }>(`/api/user/documents/${kind}`, {
+      method: 'PUT',
+      body: file,
+      headers: { 'Content-Type': file.type || 'application/octet-stream', 'X-Filename': encodeURIComponent(file.name) },
+    }),
+  getDocumentText: (kind: DocumentKind) => apiFetch<{ text: string }>(`/api/user/documents/${kind}/text`),
+  deleteDocument: (kind: DocumentKind) => apiFetch<{ ok: true }>(`/api/user/documents/${kind}`, json('DELETE')),
+  documentFileUrl: (kind: DocumentKind) => `${BASE}/api/user/documents/${kind}/file`,
 
   /** Autopilot — batch-prepare drafts with the server's local AI */
   getAutopilot: () => apiFetch<AutopilotStatus>('/api/autopilot', {}, 0),

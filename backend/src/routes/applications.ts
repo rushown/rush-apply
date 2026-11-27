@@ -15,6 +15,7 @@ import { randomUUID as uuidv4 } from 'crypto';
 import { dbAll, dbGet, dbRun } from '../db/database';
 import { requireAuth, AuthRequest, asyncHandler } from '../middleware/auth';
 import { tailorCV, generateCoverLetterFor } from '../services/ai';
+import { documentTexts } from '../services/documents';
 import { rowToProfile, profileGaps, sanitizeCV } from '../services/profile';
 
 export const APPLICATION_STATUSES = [
@@ -122,9 +123,11 @@ export async function prepareApplication(
     return { application: await getApplication(userId, existing.id), created: false };
   }
 
+  // The user's uploaded CV / cover letter, if any, inform the AI
+  const docs = await documentTexts(userId);
   const [{ cv, match, aiGenerated: cvAI }, cover] = await Promise.all([
-    tailorCV(sanitizeCV(profile), job),
-    generateCoverLetterFor(profile, job),
+    tailorCV(sanitizeCV(profile), job, docs),
+    generateCoverLetterFor(profile, job, undefined, docs),
   ]);
 
   const id = existing?.id || uuidv4();

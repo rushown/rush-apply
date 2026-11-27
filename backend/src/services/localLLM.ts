@@ -1,8 +1,7 @@
 /**
- * localLLM.ts — find, start and talk to the local Claude-compatible LLM (../local-llm).
+ * localLLM.ts — find, start and talk to the local Claude-compatible LLM (local-llm/).
  *
- *   LOCAL_LLM_DIR      folder with start.sh, bin/llama-server, .api-key (default: <repo>/local-llm,
- *                      or ../local-llm when only that one is installed)
+ *   LOCAL_LLM_DIR      folder with start.sh, bin/llama-server, .api-key (default: <repo>/local-llm)
  *   LOCAL_LLM_URL      gateway URL (default http://127.0.0.1:8090)
  *   LOCAL_LLM_API_KEY  gateway key (default: read from LOCAL_LLM_DIR/.api-key)
  *
@@ -13,12 +12,7 @@ import { spawn, ChildProcess } from 'child_process';
 import { existsSync, readFileSync, mkdirSync, openSync } from 'fs';
 import { join, resolve } from 'path';
 
-// <repo>/local-llm (shipped in this repo), or a sibling ../local-llm install from before it was
-const REPO_DIR = join(__dirname, '../../../local-llm');
-const SIBLING_DIR = join(__dirname, '../../../../local-llm');
-const isInstalled = (d: string) => existsSync(join(d, 'bin/llama-server')) && existsSync(join(d, 'start.sh'));
-const DIR = resolve(process.env.LOCAL_LLM_DIR
-  || (isInstalled(REPO_DIR) || !isInstalled(SIBLING_DIR) ? REPO_DIR : SIBLING_DIR));
+const DIR = resolve(process.env.LOCAL_LLM_DIR || join(__dirname, '../../../local-llm'));
 const URL_ = (process.env.LOCAL_LLM_URL || 'http://127.0.0.1:8090').replace(/\/+$/, '');
 
 let child: ChildProcess | null = null;
@@ -52,7 +46,7 @@ export async function status(): Promise<LLMStatus> {
   return { installed: installed(), running, model: running ? await modelName() : null, url: URL_, managed: !!child };
 }
 
-/** Make sure the gateway answers; start ../local-llm/start.sh if needed (waits for the model to load). */
+/** Make sure the gateway answers; start local-llm/start.sh if needed (waits for the model to load). */
 export async function ensureRunning(): Promise<{ baseUrl: string; apiKey: string; model: string }> {
   if (!(await healthy())) {
     if (!installed()) {
