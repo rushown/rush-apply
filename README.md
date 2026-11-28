@@ -55,6 +55,14 @@ Sign up, fill in your CV (**My CV**), and browse jobs. Configuration is through 
 
 That's all — the dashboard's **Autopilot** panel and the `rushapply` command start it automatically when they need it.
 
+### Let it run by itself
+
+```bash
+rushapply --email you@example.com --only tech --limit 20 --schedule daily
+```
+
+New drafts are ready every morning, with no Claude and no cloud AI involved. **→ Full walkthrough: [docs/AUTOPILOT_GUIDE.md](docs/AUTOPILOT_GUIDE.md)** (setup, scheduling, reviewing drafts, troubleshooting).
+
 ---
 
 ## 🛩️ Autopilot
@@ -109,7 +117,7 @@ rushapply --schedule status             # next run + last result; log: .autoappl
 rushapply --schedule off
 ```
 
-Missed runs (machine off) catch up at next boot. To run while logged out: `loginctl enable-linger $USER`.
+Missed runs (machine off) catch up at next boot. To run while logged out: `loginctl enable-linger $USER`. See the [Autopilot Guide](docs/AUTOPILOT_GUIDE.md) for the full setup.
 
 ---
 
@@ -177,7 +185,8 @@ backend/src/routes/     auth, jobs, applications, user, autopilot (web), interna
 backend/src/services/   ai.ts · autopilot.ts · planner.ts · localLLM.ts · scraper.ts · profile.ts
 frontend/src/           pages/, components/features/AutopilotPanel.tsx, store/, utils/api.ts
 local-llm/              setup.sh · start.sh · gateway.py
-scripts/autoapply.sh    terminal autopilot
+scripts/autoapply.sh    terminal autopilot (rushapply), incl. --schedule
+docs/                   AUTOPILOT_GUIDE.md — step-by-step setup and scheduling
 ```
 
 ---
