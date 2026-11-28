@@ -95,8 +95,21 @@ Production behaviour:
 | `--only tech\|kw,kw` | — | Role filter: the tech preset or title keywords / levels (`intern`) |
 | `--exclude kw,kw` | — | Drop titles with these words |
 | `--exit` | keep running | Stop the servers when done (otherwise they stay up for review) |
+| `--keep-drafts` | reset | Only add new listings; keep existing jobs and unsent drafts |
+| `--schedule daily\|"<OnCalendar>"\|off\|status` | — | Run by itself on a systemd user timer (adds `--exit --keep-drafts`) |
 
-Defaults can live in `.autoapply.env`. Use the CLI for scheduled or headless runs; it resets jobs for **all** users, so on a shared server prefer the dashboard.
+Defaults can live in `.autoapply.env`. Use the CLI for scheduled or headless runs; without `--keep-drafts` it resets jobs for **all** users, so on a shared server prefer the dashboard.
+
+**Runs itself.** Nothing here needs Claude, Claude Code or any cloud AI: the autopilot uses only the local model in `local-llm/`. (It speaks the Claude *API format*, but it's llama.cpp on your CPU.) To have it prepare drafts every day with no one at the keyboard:
+
+```bash
+rushapply --email you@example.com --only tech --limit 20 --schedule daily   # 09:00 every day
+rushapply --schedule "Mon..Fri 08:30"   # any systemd OnCalendar expression (reuses .autoapply.env defaults)
+rushapply --schedule status             # next run + last result; log: .autoapply/logs/scheduled.log
+rushapply --schedule off
+```
+
+Missed runs (machine off) catch up at next boot. To run while logged out: `loginctl enable-linger $USER`.
 
 ---
 

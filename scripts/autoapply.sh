@@ -13,6 +13,10 @@
 #  the next run (the 5-hourly scraper is off in this mode).
 #
 #  Usage:  rushapply --email you@example.com [--limit 20|all] [--min-match 30] [--only tech|kw,kw] [--exit]
+#          --keep-drafts  only add new listings; don't delete unsent drafts or old jobs
+#          --schedule daily|"<systemd OnCalendar>"|off|status
+#                   run by itself (systemd user timer) with the other options given, plus
+#                   --exit --keep-drafts. No terminal or Claude needed; logs in .autoapply/logs
 #          --only  keep jobs whose title has a keyword (or level, e.g. intern); 'tech' = interns + web/software/tech roles (preset in backend/src/services/planner.ts)
 #          --exclude  drop jobs whose title has a keyword (tech preset drops sales, director, …)
 #  Defaults can live in rush-apply/.autoapply.env (RUSHAPPLY_EMAIL=…, LIMIT=…, MIN_MATCH=…)
@@ -33,11 +37,13 @@ MIN_MATCH="${MIN_MATCH:-30}"
 ONLY="${ONLY:-}"
 EXCLUDE="${EXCLUDE:-}"
 KEEP_RUNNING=1
+KEEP_DRAFTS=0
+SCHEDULE=""
 LLM_PORT="${LLM_GATEWAY_PORT:-8090}"
 API_PORT=8080
 WEB_PORT=3000
 
-usage() { sed -n '2,19p' "$0" | sed -E 's/^# ?//'; exit "${1:-0}"; }
+usage() { sed -n '2,23p' "$0" | sed -E 's/^# ?//'; exit "${1:-0}"; }
 while [ $# -gt 0 ]; do
   case "$1" in
     --email)     EMAIL="$2"; shift 2 ;;
@@ -46,11 +52,70 @@ while [ $# -gt 0 ]; do
     --only)      ONLY="$2"; shift 2 ;;
     --exclude)   EXCLUDE="$2"; shift 2 ;;
     --exit)      KEEP_RUNNING=0; shift ;;
+    --keep-drafts) KEEP_DRAFTS=1; shift ;;
+    --schedule)  SCHEDULE="$2"; shift 2 ;;
     -h|--help)   usage 0 ;;
     *) echo "Unknown option: $1"; usage 1 ;;
   esac
 done
 [ "$LIMIT" = "all" ] && LIMIT=0
+
+# ── Scheduling: a systemd user timer runs this script by itself ─────────────
+if [ -n "$SCHEDULE" ]; then
+  UNIT_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
+  UNIT=rushapply-autopilot
+  case "$SCHEDULE" in
+    off)
+      systemctl --user disable --now "$UNIT.timer" 2>/dev/null || true
+      rm -f "$UNIT_DIR/$UNIT.service" "$UNIT_DIR/$UNIT.timer"
+      systemctl --user daemon-reload
+      echo "Schedule removed."; exit 0 ;;
+    status)
+      systemctl --user list-timers "$UNIT.timer" --all --no-pager || true
+      echo; systemctl --user status "$UNIT.service" --no-pager -n 5 2>/dev/null || true
+      exit 0 ;;
+    daily) CAL="*-*-* 09:00:00" ;;
+    *) CAL="$SCHEDULE" ;;
+  esac
+  systemd-analyze calendar "$CAL" >/dev/null 2>&1 || { echo "Invalid schedule: $CAL (try daily, or e.g. 'Mon..Fri 08:30')"; exit 1; }
+  [ -n "$EMAIL" ] || { echo "Pass --email (or set RUSHAPPLY_EMAIL in .autoapply.env) so the timer knows which account"; exit 1; }
+  q() { printf '%q' "$1"; }
+  ARGS="--email $(q "$EMAIL") --limit $(q "${LIMIT/#0/all}") --min-match $(q "$MIN_MATCH") --exit --keep-drafts"
+  [ -n "$ONLY" ] && ARGS+=" --only $(q "$ONLY")"
+  [ -n "$EXCLUDE" ] && ARGS+=" --exclude $(q "$EXCLUDE")"
+  mkdir -p "$UNIT_DIR" "$LOG_DIR"
+  cat >"$UNIT_DIR/$UNIT.service" <<UNITEOF
+[Unit]
+Description=RushApply autopilot (local LLM, prepares drafts)
+
+[Service]
+Type=oneshot
+WorkingDirectory=$APP_DIR
+Environment=PATH=$PATH
+ExecStart=/bin/bash -c 'exec $(q "$APP_DIR/scripts/autoapply.sh") $ARGS >>$(q "$LOG_DIR/scheduled.log") 2>&1'
+TimeoutStartSec=12h
+UNITEOF
+  cat >"$UNIT_DIR/$UNIT.timer" <<UNITEOF
+[Unit]
+Description=Run the RushApply autopilot on a schedule
+
+[Timer]
+OnCalendar=$CAL
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+UNITEOF
+  systemctl --user daemon-reload
+  systemctl --user enable --now "$UNIT.timer"
+  echo "Scheduled: $CAL  →  rushapply $ARGS"
+  echo "Next run:  $(systemctl --user show "$UNIT.timer" -p NextElapseUSecRealtime --value)"
+  echo "Logs:      $LOG_DIR/scheduled.log   ·  status: rushapply --schedule status  ·  stop: rushapply --schedule off"
+  if [ "$(loginctl show-user "$USER" -p Linger --value 2>/dev/null)" != yes ]; then
+    echo "Note: it runs while you're logged in. To run even when logged out: loginctl enable-linger $USER"
+  fi
+  exit 0
+fi
 
 c_dim=$'\e[2m'; c_ok=$'\e[32m'; c_err=$'\e[31m'; c_hi=$'\e[1m'; c_off=$'\e[0m'
 say()  { echo "${c_hi}▸${c_off} $*"; }
@@ -120,6 +185,12 @@ api() {  # method path [json] — internal endpoints, long timeout for LLM work
 split() { BODY="$(sed '$d' <<<"$1")"; CODE="$(tail -n1 <<<"$1")"; }
 
 # ── 3. Reset jobs + fresh scrape ─────────────────────────────────────────────
+if [ "$KEEP_DRAFTS" = 1 ]; then
+  say "Scraping new listings ${c_dim}(keeping existing jobs and drafts)${c_off}"
+  split "$(api POST /refresh-jobs '{"keepDrafts":true}')"
+  [ "$CODE" = 200 ] || die "Refresh failed ($CODE): $BODY"
+  ok "$(jq -r '"job pool \(.before) → \(.jobs) (new listings added, expired pruned; \(.seconds)s)"' <<<"$BODY")"
+else
 say "Resetting jobs and scraping fresh listings"
 split "$(api POST /refresh-jobs)"
 [ "$CODE" = 200 ] || die "Refresh failed ($CODE): $BODY"
@@ -127,6 +198,7 @@ if [ "$(jq -r '.restored' <<<"$BODY")" = true ]; then
   echo "  ${c_err}!${c_off} Job boards returned too few listings (network?) — kept the previous $(jq -r .jobs <<<"$BODY") jobs and drafts"
 else
   ok "$(jq -r '"removed \(.removedJobs) old jobs + \(.removedDrafts) unsent drafts → \(.jobs) fresh jobs (\(.seconds)s)"' <<<"$BODY")"
+fi
 fi
 
 # ── 4. Pick jobs and prepare applications ────────────────────────────────────

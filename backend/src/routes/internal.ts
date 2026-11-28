@@ -35,11 +35,19 @@ async function userByEmail(email: string) {
  * application for are removed, then a fresh scrape runs. Submitted
  * applications (and their jobs) are kept for tracking.
  */
-router.post('/refresh-jobs', asyncHandler(async (_req: Request, res: Response) => {
+router.post('/refresh-jobs', asyncHandler(async (req: Request, res: Response) => {
   const t0 = Date.now();
   const marks = OPEN_STATUSES.map(() => '?').join(', ');
   const count = async () => Number((await dbGet('SELECT COUNT(*) AS n FROM jobs'))?.n || 0);
   const before = await count();
+
+  // keepDrafts: scheduled runs only add new listings, so drafts awaiting review survive
+  if (req.body?.keepDrafts === true) {
+    try { await runScrape(); } catch (e) { console.error('[refresh] scrape failed:', (e as Error).message); }
+    const jobs = await count();
+    return res.json({ removedDrafts: 0, removedJobs: 0, before, jobs, restored: false,
+      kept: true, seconds: Math.round((Date.now() - t0) / 1000) });
+  }
 
   // Keep a copy so a failed scrape (network down, boards timing out) can't wipe the pool
   await dbRun('DROP TABLE IF EXISTS refresh_backup_apps');
@@ -73,7 +81,7 @@ router.post('/refresh-jobs', asyncHandler(async (_req: Request, res: Response) =
   await dbRun('DROP TABLE refresh_backup_apps');
   await dbRun('DROP TABLE refresh_backup_jobs');
 
-  res.json({
+  return res.json({
     removedDrafts: restored ? 0 : removedDrafts, removedJobs: restored ? 0 : removedJobs,
     jobs: await count(), restored, seconds: Math.round((Date.now() - t0) / 1000),
   });
